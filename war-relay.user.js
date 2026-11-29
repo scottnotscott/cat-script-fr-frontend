@@ -1,10 +1,12 @@
 // ==UserScript==
 // @name         Feudal World War Relay
 // @namespace    scottnotscott.feudalworld
-// @version      0.9.34
+// @version      0.9.35
 // @match        https://www.torn.com/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
 // @grant        unsafeWindow
 // @connect      167.114.182.109
 // @updateURL    https://raw.githubusercontent.com/scottnotscott/cat-script-fr-frontend/main/war-relay.user.js
@@ -22,7 +24,8 @@
   const TORN_API_KEY = '###PDA-APIKEY###';
   const validKey = value => /^[a-zA-Z0-9]{16}$/.test(value);
   let key = validKey(TORN_API_KEY) ? TORN_API_KEY : '';
-  if(!key){try{const saved=sessionStorage.getItem('fw.relay.key');if(validKey(saved))key=saved;}catch{}}
+  function saveManualKey(value){try{if(typeof GM_setValue==='function')GM_setValue('fw.relay.key',value);else sessionStorage.setItem('fw.relay.key',value);}catch{}}
+  if(!key){try{const saved=typeof GM_getValue==='function'?GM_getValue('fw.relay.key',''):'';if(validKey(saved))key=saved;}catch{}if(!key)try{const saved=sessionStorage.getItem('fw.relay.key');if(validKey(saved)){key=saved;saveManualKey(saved);}}catch{}}
   let signedIn=false, loginForm, connectionNote;
   let retry;
   let revision, me, order, rosterAt = 0, online = [], leaders, target, directive, presence, owner, notice;
@@ -178,8 +181,8 @@
     if (!title || !flowRoot) return;
     if(connectionNote){connectionNote.textContent=status;connectionNote.hidden=signedIn&&status==='Connected';}
     if(loginForm)loginForm.hidden=signedIn||!!key;
-    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.34';
-    title.title=status+' · v0.9.34';
+    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.35';
+    title.title=status+' · v0.9.35';
     const signature=JSON.stringify(order || null);
     if (signature!==lastOrder) {
       lastOrder=signature;
@@ -257,7 +260,8 @@
  const selected=[...root.querySelectorAll('[aria-selected="true"],[aria-current="true"],[class*="selected"],[class*="active"]')].map(visibleTitle).filter(t=>t&&categories.test(t));
  const sub=selected.find(t=>!/^(equipment|supplies|general)$/i.test(t));return sub||selected[0]||candidates.find(t=>categories.test(t))||'';
  }
-  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||document.querySelector('a[href*="XID='+targetId+'"]')?.textContent?.trim()||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.34'};}
+  function targetNameFromPage(id,root){if(!id)return '';for(const a of root.querySelectorAll('a[href*="XID="]')){try{if(new URL(a.href,location.href).searchParams.get('XID')!==id)continue;const t=a.textContent.trim();if(/^[\w-]{2,30}$/.test(t)&&t!==id)return t;}catch{}}const heading=[...root.querySelectorAll('[class*="defender"] [class*="name"],[class*="opponent"] [class*="name"]')].map(n=>n.textContent.trim()).find(t=>/^[\w-]{2,30}$/.test(t)&&t!==id);return heading||'';}
+  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.35'};}
 
   function reportPresence(){if(authenticated && socket?.readyState===1)socket.send(JSON.stringify({type:'presence',...pageInfo()}));}
   setInterval(reportPresence,5000);setInterval(()=>{if(authenticated)void refreshIntel();},12000);
@@ -301,7 +305,7 @@
       if (!sessionToken) {
         status = 'Signing in to VPS'; render();
         const login = await post('/login', 'ApiKey ' + key, {});
-        if (Number(login.status) === 403) { status = 'Key rejected · check faction membership and API key';signedIn=false;key='';try{sessionStorage.removeItem('fw.relay.key');}catch{}render();return; }
+        if (Number(login.status) === 403) { status = 'Sign-in refused · retrying';signedIn=false;render();throw Error('Login HTTP 403'); }
         if (Number(login.status) !== 200) throw Error('Login HTTP ' + (login.status || 0));
         sessionToken = JSON.parse(login.responseText).token;
         revision = null;
@@ -309,7 +313,7 @@
       const batch = [...pending.values()];
       if (!signedIn) { status = 'Connecting via '+transportName(); render(); }
       const res = await post('/sync', 'Bearer ' + sessionToken, {attacks:batch,revision,delta:true,chain:chainObservation,...pageInfo()});
-      if (Number(res.status) === 401) sessionToken = null;
+      if (Number(res.status) === 401) {sessionToken=null;nextIntel=0;}
       if (Number(res.status) !== 200) throw Error('Sync HTTP ' + (res.status || 0));
       const data = JSON.parse(res.responseText);
       if (!data.unchanged) { accept(data); revision = data.revision; }
@@ -362,7 +366,7 @@
       if (!hadSession && e.code === 1006) return fallback();
       status = e.code === 1008 ? (e.reason || 'Access refused') : 'Disconnected';
       render();
-      if(e.code===1008){signedIn=false;key='';try{sessionStorage.removeItem('fw.relay.key');}catch{}render();}else retry = setTimeout(connect,10000);
+      if(e.code===1008)signedIn=false;retry = setTimeout(connect,10000);
     };
   }
   setInterval(() => {if (authenticated) {socket.send(JSON.stringify({type:'roster',key}));void refreshIntel();}},45000);
@@ -801,7 +805,7 @@
         event.preventDefault();
         if (!validKey(input.value.trim())) return;
         key = input.value.trim();
-        try{sessionStorage.setItem('fw.relay.key',key);}catch{}
+        saveManualKey(key);sessionToken=null;
         input.value = '';form.hidden=true;
         if (socket) {socket.onclose = null; socket.close();}
         authenticated = false;
