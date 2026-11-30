@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Feudal World War Relay
 // @namespace    scottnotscott.feudalworld
-// @version      0.9.38
+// @version      0.9.39
 // @match        https://www.torn.com/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
@@ -23,9 +23,14 @@
   const RELAY_URL = RELAY_BASE.replace(/^http/,'ws')+'/relay';
   const TORN_API_KEY = '###PDA-APIKEY###';
   const validKey = value => /^[a-zA-Z0-9]{16}$/.test(value);
-  let key = validKey(TORN_API_KEY) ? TORN_API_KEY : '';
-  function saveManualKey(value){try{if(typeof GM_setValue==='function')GM_setValue('fw.relay.key',value);else sessionStorage.setItem('fw.relay.key',value);}catch{}}
-  if(!key){try{const saved=typeof GM_getValue==='function'?GM_getValue('fw.relay.key',''):'';if(validKey(saved))key=saved;}catch{}if(!key)try{const saved=sessionStorage.getItem('fw.relay.key');if(validKey(saved)){key=saved;saveManualKey(saved);}}catch{}}
+  let key='', keyRejected=false;
+  const keySlot='fw.relay.key', rejectedSlot='fw.relay.rejected';
+  function pdaStore(){return typeof PDA_storage!=='undefined'?PDA_storage:pageWindow.PDA_storage;}
+  async function readStored(slot){try{const p=pdaStore();if(p&&typeof p.get==='function'){const v=await p.get(slot,'');if(typeof v==='string'&&v)return v;}}catch{}try{if(typeof GM_getValue==='function'){const v=await GM_getValue(slot,'');if(typeof v==='string'&&v)return v;}}catch{}try{return sessionStorage.getItem(slot)||'';}catch{return '';}}
+  async function writeStored(slot,value){let durable=false;try{const p=pdaStore();if(p&&typeof p.set==='function'){await p.set(slot,value);durable=true;}}catch{}try{if(typeof GM_setValue==='function'){await GM_setValue(slot,value);durable=true;}}catch{}try{sessionStorage.setItem(slot,value);}catch{}return durable;}
+  async function keyFingerprint(value){try{const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));return Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('');}catch{return '';}}
+  async function restoreKey(){const saved=await readStored(keySlot),rejected=await readStored(rejectedSlot);for(const candidate of [saved,TORN_API_KEY]){if(!validKey(candidate))continue;const fingerprint=await keyFingerprint(candidate);if(rejected&&fingerprint===rejected)continue;key=candidate;if(candidate===saved)await writeStored(keySlot,candidate);return;}keyRejected=!!rejected;status=keyRejected?'Limited API key rejected · enter replacement':'Limited Torn API key needed';}
+  async function rejectKey(){const rejected=key;key='';keyRejected=true;signedIn=false;authenticated=false;sessionToken=null;clearTimeout(retry);const fp=await keyFingerprint(rejected);if(fp)await writeStored(rejectedSlot,fp);await writeStored(keySlot,'');status='Limited API key rejected · enter replacement';render();}
   let signedIn=false, loginForm, connectionNote;
   let retry;
   let revision, me, order, rosterAt = 0, online = [], leaders, target, directive, presence, owner, notice;
@@ -185,8 +190,8 @@
     if (!title || !flowRoot) return;
     if(connectionNote){connectionNote.textContent=status;connectionNote.hidden=signedIn&&status==='Connected';}
     if(loginForm)loginForm.hidden=signedIn||!!key;
-    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.38';
-    title.title=status+' · v0.9.38';
+    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.39';
+    title.title=status+' · v0.9.39';
     const signature=JSON.stringify(order || null);
     if (signature!==lastOrder) {
       lastOrder=signature;
@@ -282,7 +287,7 @@
  const sub=selected.find(t=>!/^(equipment|supplies|general)$/i.test(t));return sub||selected[0]||candidates.find(t=>categories.test(t))||'';
  }
   function targetNameFromPage(id,root){if(!id)return '';for(const a of root.querySelectorAll('a[href*="XID="]')){try{if(new URL(a.href,location.href).searchParams.get('XID')!==id)continue;const t=a.textContent.trim();if(/^[\w-]{2,30}$/.test(t)&&t!==id)return t;}catch{}}const heading=[...root.querySelectorAll('[class*="defender"] [class*="name"],[class*="opponent"] [class*="name"]')].map(n=>n.textContent.trim()).find(t=>/^[\w-]{2,30}$/.test(t)&&t!==id);return heading||'';}
-  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.38'};}
+  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.39'};}
 
   function reportPresence(){if(authenticated && socket?.readyState===1)socket.send(JSON.stringify({type:'presence',...pageInfo()}));}
   setInterval(reportPresence,5000);setInterval(()=>{if(authenticated)void refreshIntel();},12000);
@@ -311,7 +316,7 @@
     } finally { clearTimeout(timer); }
   }
   async function syncNative() {
-    if (syncing) return;
+    if (syncing||!key) return;
     if (!nativeAvailable()) {
       status = 'Waiting for HTTP bridge';
       render();
@@ -326,7 +331,7 @@
       if (!sessionToken) {
         status = 'Signing in to VPS'; render();
         const login = await post('/login', 'ApiKey ' + key, {});
-        if (Number(login.status) === 403) { status = 'Sign-in refused · retrying';signedIn=false;render();throw Error('Login HTTP 403'); }
+        if (Number(login.status) === 403) {await rejectKey();return;}
         if (Number(login.status) !== 200) throw Error('Login HTTP ' + (login.status || 0));
         sessionToken = JSON.parse(login.responseText).token;
         revision = null;
@@ -387,7 +392,7 @@
       if (!hadSession && e.code === 1006) return fallback();
       status = e.code === 1008 ? (e.reason || 'Access refused') : 'Disconnected';
       render();
-      if(e.code===1008)signedIn=false;retry = setTimeout(connect,10000);
+      if(e.code===1008&&e.reason==='Check API key and faction membership'){void rejectKey();return;}if(e.code===1008)signedIn=false;retry = setTimeout(connect,10000);
     };
   }
   setInterval(() => {if (authenticated) {socket.send(JSON.stringify({type:'roster',key}));void refreshIntel();}},45000);
@@ -822,11 +827,11 @@
       
       form.append(input,submit);
       panel.append(form);
-      form.onsubmit = event => {
+      form.onsubmit = async event => {
         event.preventDefault();
         if (!validKey(input.value.trim())) return;
         key = input.value.trim();
-        saveManualKey(key);sessionToken=null;
+        keyRejected=false;await writeStored(rejectedSlot,'');await writeStored(keySlot,key);sessionToken=null;signedIn=false;
         input.value = '';form.hidden=true;
         if (socket) {socket.onclose = null; socket.close();}
         authenticated = false;
@@ -846,6 +851,6 @@
     setInterval(()=>{if(document.hidden)return;if(activityDialog&&!activityDialog.hidden)for(const n of activityDialog.querySelectorAll('[data-reset-at]')){const end=Number(n.dataset.resetAt);n.textContent=resetText(end);n.classList.toggle('resetEnded',end<=Date.now());}positionFight();renderOps();for(const time of [...root.querySelectorAll('time[data-stamp]'),...flowRoot.querySelectorAll('time[data-stamp]')]) {if(time.getClientRects().length) time.textContent=elapsed(Number(time.dataset.stamp))+' ago';}},1000);
     render();
   }
-  function initialize(){try{mount();connect();}catch(err){console.error('[War Relay] Initialization failed',err);const warning=document.createElement('div');warning.textContent='War Relay failed to initialize. Check the console and reload.';warning.style.cssText='padding:8px;background:#633;color:white;font:12px system-ui';(safeContent()||document.body).prepend(warning);}}
+  async function initialize(){try{await restoreKey();mount();connect();}catch(err){console.error('[War Relay] Initialization failed',err);const warning=document.createElement('div');warning.textContent='War Relay failed to initialize. Check the console and reload.';warning.style.cssText='padding:8px;background:#633;color:white;font:12px system-ui';(safeContent()||document.body).prepend(warning);}}
   if (document.body) initialize(); else document.addEventListener('DOMContentLoaded',initialize,{once:true});
 })();
