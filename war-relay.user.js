@@ -218,7 +218,7 @@
     renderActivity();
     const desktop=!pdaAvailable()&&innerWidth>=760;
     const rosterKey=JSON.stringify([desktop,onlineSort,rosterFilters.online,rankBadges,sharedMembers.map(m=>[m.id,m.name,m.presence,m.page,m.seenAt,m.tornLastAt,m.level,m.relayMinutes]),online,(ops.resources||[]).map(m=>[m.id,m.energy,m.medicalUntil,m.boosterUntil,m.drugUntil,m.life,m.maxLife,m.destination,m.landAt,m.at,!!m.at&&Date.now()-m.at>90000])]);
-    if(rosterKey!==lastRoster){
+    if(rosterKey!==lastRoster&&!presence.querySelector('.rosterSettings')){
       lastRoster=rosterKey;
       const members=(sharedMembers.length?sharedMembers.filter(m=>m.presence!=='offline'||(m.seenAt&&Date.now()-m.seenAt<50000)):online.map(name=>({name,presence:'online'}))).map(m=>({m,v:(ops.resources||[]).find(r=>String(r.id)===String(m.id)||r.name===m.name)})).filter(({v})=>rosterMatches(v,rosterFilters.online));
       const sortValue=({m,v},key)=>({name:m.name.toLowerCase(),hp:Number.isFinite(v?.life)&&v?.maxLife>0?v.life/v.maxLife:null,hits:Number.isFinite(v?.energy)?Math.floor(v.energy/25):null,boost:v?.boosterUntil,med:v?.medicalUntil,drug:v?.drugUntil,relay:m.seenAt,torn:m.tornLastAt,page:m.page||'',tags:(rankBadges[m.id]||[]).length})[key];
@@ -746,7 +746,7 @@
     if(roomTabs)roomTabs.dataset.energy=label;
     opsBox.firstChild.textContent=label;
     const sig=JSON.stringify([members,ready.length,me?.leader,energySort,rosterFilters.energy,sharedMembers.map(m=>[m.id,m.level,m.relayMinutes]),Math.floor(now/5000)]);
-    if(sig===opsKey)return;opsKey=sig;
+    if(sig===opsKey||opsBox.lastChild.querySelector('.rosterSettings'))return;opsKey=sig;
     const readings=opsBox.lastChild;
     const delta=t=>elapsed(now-Math.max(0,t-now));
     const totals=element('div','energyTotals');for(const [name,value] of [['Online E',sum(fresh.filter(m=>m.online))],['Ready E',sum(ready)],['Offline E*',sum(members.filter(m=>!m.online&&Number.isFinite(m.energy)))]]){const cell=element('div','energyTotal');cell.append(element('small','',name),element('b','',String(value)));totals.append(cell);}
