@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Feudal World War Relay
 // @namespace    scottnotscott.feudalworld
-// @version      0.9.47
+// @version      0.9.48
 // @match        https://www.torn.com/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
@@ -195,8 +195,8 @@
     if (!title || !flowRoot) return;
     if(connectionNote){connectionNote.textContent=status;connectionNote.hidden=signedIn&&status==='Connected';}
     if(loginForm)loginForm.hidden=signedIn||!!key;
-    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.47';
-    title.title=status+' · v0.9.47';
+    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.48';
+    title.title=status+' · v0.9.48';
     const signature=JSON.stringify(order || null);
     if (signature!==lastOrder) {
       lastOrder=signature;
@@ -306,7 +306,7 @@
  if(!headers.length)return undefined;
  const rows=[],seen=new Set();for(const header of headers){const status=/UPCOMING/i.test(header.textContent)?'pending':'completed';let parent=header;for(let depth=0;parent&&parent!==root&&depth<5;depth++,parent=parent.parentElement){let sibling=parent.nextElementSibling,found=0;for(let i=0;sibling&&i<40;i++,sibling=sibling.nextElementSibling){if(/YOUR (UPCOMING|COMPLETED) BETS/i.test(sibling.textContent))break;const candidates=[sibling,...sibling.querySelectorAll('li,tr,[class*="row"],[class*="match"],[class*="event"]')];for(const row of candidates){if(!row.getClientRects().length||row.querySelector('input,textarea')||row.closest('[hidden],[aria-hidden="true"]'))continue;const t=row.textContent.replace(/\s+/g,' ').trim(),m=t.match(/[-+]?\$\s*[\d,.]+[kmb]?\b/i);if(!m||t.length>220||/potential winnings|placed on|to win\?|search|select competition/i.test(t))continue;const event=t.slice(0,m.index).trim(),amount=m[0].replace(/\s/g,'');if(event.length<3||event.length>150||/YOUR (UPCOMING|COMPLETED) BETS|\b(?:BET|Draw|potential winnings)\b/i.test(event))continue;const k=status+'|'+event+'|'+amount;if(seen.has(k))continue;seen.add(k);rows.push({event,amount,status});found++;}}if(found)break;}}
  return rows.length?{enabled:true,rows:rows.slice(0,40)}:undefined;}
-  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.47',bookies:bookieSnapshot(root),say:pendingSay};}
+  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.48',bookies:bookieSnapshot(root),say:pendingSay};}
 
   let pendingSay;
   function reportPresence(){if(authenticated && socket?.readyState===1)socket.send(JSON.stringify({type:'presence',...pageInfo()}));}
@@ -464,15 +464,15 @@
   const relevant = value => {
     try { const u = new URL(value,location.href); return u.origin === location.origin && (u.pathname === '/faction_wars.php' || ['getwardata','getwarusers'].includes(u.searchParams.get('step'))); } catch { return false; }
   };
-  // With GM grants Tampermonkey runs in a sandbox; observe the page's own network APIs.
-  try {
+  // Firefox sandbox wrappers can break page-native Promise/XHR objects. Keep native network APIs untouched there; server API collection remains available.
+  const firefoxDesktop=/Firefox\//i.test(navigator.userAgent)&&!pdaAvailable();
+  if(firefoxDesktop)console.info('[War Relay] Firefox compatibility mode: native network observation disabled');
+  else try {
   const original = pageWindow.fetch;
-  const observedFetch = async function(...args) {
-    const sampleAt=Date.now();
-    const res = await original.apply(this,args);
-    if(res.ok)hintActivity(res.url,args[1]?.method||args[0]?.method||'GET');
-    if (relevant(res.url)) { try { res.clone().json().then(data=>observe(data,sampleAt)).catch(() => {}); } catch {} }
-    return res;
+  const observedFetch = function(...args) {
+    const result=original.apply(this,args),sampleAt=Date.now();
+    try{result.then(res=>{try{if(res.ok)hintActivity(res.url,args[1]?.method||args[0]?.method||'GET');if(relevant(res.url))res.clone().json().then(data=>observe(data,sampleAt)).catch(()=>{});}catch{}},()=>{});}catch{}
+    return result;
   };
   pageWindow.fetch=typeof exportFunction==='function'?exportFunction(observedFetch,pageWindow):observedFetch;
   const open = pageWindow.XMLHttpRequest.prototype.open;
@@ -643,8 +643,8 @@
     personalHeader.hidden=false;
   }
   let flowHost, roomHost, newsControl, watcherNode, flowRoot;
-  function safeContent(){return document.querySelector('#mainContainer > .content-wrapper[role="main"]')||document.querySelector('.content-wrapper[role="main"]')||document.querySelector('#mainContainer > .content-wrapper')||document.querySelector('main[role="main"],main');}
-  function desktopLayout(){return !!document.querySelector('#mainContainer > #sidebarroot')&&innerWidth>=760;}
+  function safeContent(){const candidates=document.querySelectorAll('#mainContainer > .content-wrapper[role="main"],#mainContainer > .content-wrapper,.content-wrapper[role="main"],main[role="main"],main');for(const n of candidates){if(n.id==='mainContainer'||n.closest('#sidebarroot')||n.querySelector('#sidebarroot,#mainContainer')||n===document.body)continue;return n;}return null;}
+  function desktopLayout(){return !pdaAvailable()&&innerWidth>=760;}
   function mountRoom(){const main=safeContent();if(!main||!roomHost)return false;
     if(location.pathname==='/factions.php'){
       // Keep both injected hosts outside the native faction application's
@@ -676,7 +676,7 @@
       if(r.height>360)break;
       if(/^(fixed|absolute|sticky)$/.test(css.position)||/hidden|clip/.test(css.overflowY)||/flex|grid/.test(css.display)||p.clientHeight<p.scrollHeight-2)anchor=p;
     }}
-    if(anchor?.parentElement && anchor.parentElement.id!=='mainContainer' && anchor.parentElement!==document.body && !flowHost.contains(anchor) && !roomHost.contains(anchor) && !/^(fixed|absolute)$/.test(getComputedStyle(anchor.parentElement).position) && !/flex|grid/.test(getComputedStyle(anchor.parentElement).display)){
+    if(anchor?.parentElement && anchor.parentElement.id!=='mainContainer' && anchor.parentElement!==document.body && !anchor.closest('#sidebarroot') && !anchor.querySelector('#sidebarroot') && !flowHost.contains(anchor) && !roomHost.contains(anchor) && !/^(fixed|absolute)$/.test(getComputedStyle(anchor.parentElement).position) && !/flex|grid/.test(getComputedStyle(anchor.parentElement).display)){
       if(anchor.nextElementSibling!==flowHost)anchor.after(flowHost);
     }else if(main && !flowHost.contains(main) && !/^(fixed|absolute)$/.test(getComputedStyle(main).position)){
       if(main.firstElementChild!==flowHost)main.prepend(flowHost);
