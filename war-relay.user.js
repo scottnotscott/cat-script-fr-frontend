@@ -30,7 +30,7 @@
   function pdaStore(){return typeof PDA_storage!=='undefined'?PDA_storage:pageWindow.PDA_storage;}
   async function readStored(slot){
     const readers=[()=>typeof GM_getValue==='function'?GM_getValue(slot,null):null,()=>typeof GM!=='undefined'&&typeof GM.getValue==='function'?GM.getValue(slot,null):null,()=>{const p=pdaStore();return p&&typeof p.get==='function'?p.get(slot,null):null;}];
-    for(const read of readers){try{const v=await read();if(typeof v==='string')return v;}catch{}}
+    for(const read of readers){try{const v=await read();if(typeof v==='string'&&v!=='')return v;}catch{}}
     try{return sessionStorage.getItem(slot)||'';}catch{return '';}
   }
   async function writeStored(slot,value){
