@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Feudal World War Relay
 // @namespace    scottnotscott.feudalworld
-// @version      0.9.49
+// @version      0.9.50
 // @match        https://www.torn.com/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
@@ -207,8 +207,8 @@
     if (!title || !flowRoot) return;
     if(connectionNote){connectionNote.textContent=status;connectionNote.hidden=signedIn&&status==='Connected';}
     if(loginForm)loginForm.hidden=signedIn||!!key;
-    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.49';
-    title.title=status+' · v0.9.49';
+    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.50';
+    title.title=status+' · v0.9.50';
     const signature=JSON.stringify(order || null);
     if (signature!==lastOrder) {
       lastOrder=signature;
@@ -318,7 +318,7 @@
  if(!headers.length)return undefined;
  const rows=[],seen=new Set();for(const header of headers){const status=/UPCOMING/i.test(header.textContent)?'pending':'completed';let parent=header;for(let depth=0;parent&&parent!==root&&depth<5;depth++,parent=parent.parentElement){let sibling=parent.nextElementSibling,found=0;for(let i=0;sibling&&i<40;i++,sibling=sibling.nextElementSibling){if(/YOUR (UPCOMING|COMPLETED) BETS/i.test(sibling.textContent))break;const candidates=[sibling,...sibling.querySelectorAll('li,tr,[class*="row"],[class*="match"],[class*="event"]')];for(const row of candidates){if(!row.getClientRects().length||row.querySelector('input,textarea')||row.closest('[hidden],[aria-hidden="true"]'))continue;const t=row.textContent.replace(/\s+/g,' ').trim(),m=t.match(/[-+]?\$\s*[\d,.]+[kmb]?\b/i);if(!m||t.length>220||/potential winnings|placed on|to win\?|search|select competition/i.test(t))continue;const event=t.slice(0,m.index).trim(),amount=m[0].replace(/\s/g,'');if(event.length<3||event.length>150||/YOUR (UPCOMING|COMPLETED) BETS|\b(?:BET|Draw|potential winnings)\b/i.test(event))continue;const k=status+'|'+event+'|'+amount;if(seen.has(k))continue;seen.add(k);rows.push({event,amount,status});found++;}}if(found)break;}}
  return rows.length?{enabled:true,rows:rows.slice(0,40)}:undefined;}
-  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.49',bookies:bookieSnapshot(root),say:pendingSay};}
+  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.50',bookies:bookieSnapshot(root),say:pendingSay};}
 
   let pendingSay;
   function reportPresence(){if(authenticated && socket?.readyState===1)socket.send(JSON.stringify({type:'presence',...pageInfo()}));}
@@ -635,18 +635,37 @@
     rosterTabs.append(opsBox);opsBox.hidden=true;panel.insertBefore(assignments,output);
   }
   let opsKey='', watchSection, guard, personalHeader, rosterTabs, headerRect, roomTabs, primarySelect, secondarySelect, watcherSettings, activeOrders, watcherSignature='', slotSignature='';
+  function findTornLogo(){
+    const scope='header,[role="banner"],#header,#headerroot,#header-root,#top-header,.header-wrapper,.header-wrap,[class*="headerWrapper"],[class*="headerRoot"]';
+    const selectors='#logo,a[href="/index.php"],a[href="/"],a[href="https://www.torn.com/index.php"],[class*="logo___"],[class*="logoWrapper"],.logo';
+    const main=safeContent();
+    const nodes=[...document.querySelectorAll(selectors)].filter(n=>{
+      if(main?.contains(n)||n.closest('#mainContainer,#sidebarroot,main,[role="main"],.content-wrapper'))return false;
+      const header=n.closest(scope);
+      const link=n.matches('a')?n:n.closest('a')||n.querySelector('a');
+      let home=false;try{const u=new URL(link?.href||'',location.href);home=!!link&&u.origin===location.origin&&(u.pathname==='/index.php'||u.pathname==='/')&&!u.search&&!u.hash;}catch{}
+      const explicit=n.id==='logo'||!!n.querySelector('img[alt="Torn" i],img[alt="Torn City" i]')||/^torn(?: city)?(?: logo)?$/i.test(n.getAttribute('aria-label')||n.getAttribute('title')||n.getAttribute('alt')||n.textContent.trim());
+      return (header&& (home||explicit))||(home&&explicit);
+    });
+    const sized=nodes.map(n=>({n,r:n.getBoundingClientRect()})).filter(({n,r})=>r.width>=45&&r.width<=260&&r.height>=20&&r.height<=135&&getComputedStyle(n).display!=='none'&&getComputedStyle(n).visibility!=='hidden');
+    sized.sort((a,b)=>b.r.width*b.r.height-a.r.width*a.r.height);
+    return sized[0]?.n||null;
+  }
+  let tornLogoAnchor=null;
   function placePersonal(){
     if(!personalHeader)return;
     personalHeader.hidden=true;
     if(!order?.text||order.coverLogo===false)return;
-    const selectors='#logo,.logo,[class*="logo___"],[class*="logoWrapper"],a[href="/index.php"],a[href="/"]';
-    const candidates=[...document.querySelectorAll(selectors)].map(n=>({n,r:n.getBoundingClientRect()})).filter(({n,r})=>{
-      if(r.width<45||r.width>260||r.height<20||r.height>135||r.top<0||r.top>120||r.bottom>innerHeight||r.left<0||r.right>innerWidth)return false;
-      const style=getComputedStyle(n);if(style.visibility==='hidden'||style.display==='none')return false;
-      return /logo/i.test(String(n.id)+' '+String(n.className))||/torn/i.test(n.getAttribute('aria-label')||n.getAttribute('title')||n.textContent||'')||!!n.querySelector('img[alt*="torn" i],[class*="logo"]');
-    });
-    candidates.sort((a,b)=>b.r.width*b.r.height-a.r.width*a.r.height);
-    const r=candidates[0]?.r;if(!r)return;
+    // Keep the same verified game-logo element while scrolling. Never promote
+    // an arbitrary visible page logo to the header anchor.
+    if(!tornLogoAnchor?.isConnected)tornLogoAnchor=findTornLogo();
+    if(!tornLogoAnchor)return;
+    const r=tornLogoAnchor.getBoundingClientRect();
+    if(r.width<45||r.width>260||r.height<20||r.height>135||r.top<0||r.top>120||r.bottom>innerHeight||r.left<0||r.right>innerWidth)return;
+    const css=getComputedStyle(tornLogoAnchor);
+    if(css.display==='none'||css.visibility==='hidden')return;
+    const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+    if(!hit||!(tornLogoAnchor.contains(hit)||hit.contains(tornLogoAnchor)))return;
     const severity=['danger','warning','safe','neutral'].includes(order.severity)?order.severity:'neutral';
     personalHeader.className='personalHeader logoOrder severity-'+severity+(order.pulse?' orderPulse':'');
     personalHeader.textContent=order.text;personalHeader.title=order.text;
