@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Feudal World War Relay
 // @namespace    scottnotscott.feudalworld
-// @version      0.9.58
+// @version      0.9.59
 // @match        https://www.torn.com/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
@@ -194,7 +194,7 @@
   const combatHairPattern=/^hair-[a-z0-9_-]{1,80}-[mf]\.webp$/i;
   let combatHair={};
   async function restoreCombatHair(){
-    try{combatHair=JSON.parse(await readStored(hairCacheSlot)||'{}')||{};}catch{combatHair={};}
+    try{const saved=JSON.parse(await readStored(hairCacheSlot)||'{}');if(saved&&typeof saved==='object'&&!Array.isArray(saved))combatHair=saved;}catch{}
   }
   function observedCombatHair(id){
     if(document.visibilityState!=='visible'||!document.hasFocus()||currentPage()!=='Attack')return '';
@@ -220,6 +220,27 @@
       if(combatHairPattern.test(file))hair.add(file);
     }
     return hair.size===1?[...hair][0]:'';
+  }
+  let hairWrite=Promise.resolve();
+  function cacheCombatHair(event){
+    if(!event.isTrusted||currentPage()!=='Attack'||document.visibilityState!=='visible'||!document.hasFocus())return;
+    const target=new URLSearchParams(location.search).get('user2ID');
+    const ownId=sharedMembers.find(member=>member.name===me?.name)?.id;
+    const members=[String(ownId??''),target].filter(id=>id&&sharedMembers.some(member=>String(member.id)===id));
+    let updated=false;
+    for(const id of members){
+      const file=observedCombatHair(id);
+      if(!file||file===combatHair[id]?.file)continue;
+      combatHair[id]={file,at:Date.now()};
+      updated=true;
+    }
+    if(!updated)return;
+    const latest=Object.entries(combatHair).sort(([,a],[,b])=>b.at-a.at).slice(0,100);
+    combatHair=Object.fromEntries(latest);
+    hairWrite=hairWrite.catch(()=>{}).then(()=>writeStored(hairCacheSlot,JSON.stringify(combatHair)));
+    if(activityTab==='Loadout'&&activityDialog&&!activityDialog.hidden){
+      activitySignature='';renderActivity();
+    }
   }
   function equipmentCard(label,item,position=''){
     const card=element('div','loadoutSlot '+position);
@@ -322,20 +343,6 @@
       const cachedHair=combatHair[memberId];
       stage.append(equipmentFigure(snapshot.equipment,clothingItems,cachedHair?.file));
       if(cachedHair?.at)body.append(element('small','panelNote','Combat hair seen '+metricAge(cachedHair.at)+' · This device'));
-      const seenHair=observedCombatHair(memberId);
-      if(seenHair&&seenHair!==cachedHair?.file){
-        const remember=element('button','','Remember combat hair');
-        remember.onclick=()=>{
-          const file=observedCombatHair(memberId);
-          if(!file)return;
-          combatHair[memberId]={file,at:Date.now()};
-          const latest=Object.entries(combatHair).sort(([,a],[,b])=>b.at-a.at).slice(0,100);
-          combatHair=Object.fromEntries(latest);
-          void writeStored(hairCacheSlot,JSON.stringify(combatHair));
-          activitySignature='';renderActivity();
-        };
-        body.append(remember);
-      }
       for(const [slot,label] of slots){
         const item=snapshot.equipment.find(row=>row.slot===slot);
         stage.append(equipmentCard(label,item,'slot'+slot));
@@ -392,10 +399,10 @@
     if (!title || !flowRoot) return;
     if(connectionNote){connectionNote.textContent=status;connectionNote.hidden=signedIn&&status==='Connected';}
     if(loginForm)loginForm.hidden=signedIn||!!key;
-    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.58';
+    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.59';
     balanceLabel.hidden=!me||!ownBalance;
     balanceLabel.textContent=ownBalance?balanceText(ownBalance):'';
-    title.title=status+' · v0.9.58';
+    title.title=status+' · v0.9.59';
     const signature=JSON.stringify(order || null);
     if (signature!==lastOrder) {
       lastOrder=signature;
@@ -500,7 +507,7 @@
  const sub=selected.find(t=>!/^(equipment|supplies|general)$/i.test(t));return sub||selected[0]||candidates.find(t=>categories.test(t))||'';
  }
   function targetNameFromPage(id,root){if(!id)return '';for(const a of root.querySelectorAll('a[href*="XID="]')){try{if(new URL(a.href,location.href).searchParams.get('XID')!==id)continue;const t=a.textContent.trim();if(/^[\w-]{2,30}$/.test(t)&&t!==id)return t;}catch{}}const heading=[...root.querySelectorAll('[class*="defender"] [class*="name"],[class*="opponent"] [class*="name"]')].map(n=>n.textContent.trim()).find(t=>/^[\w-]{2,30}$/.test(t)&&t!==id);return heading||'';}
-  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.58',say:pendingSay};}
+  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.59',say:pendingSay};}
 
   let pendingSay;
   function reportPresence(){if(authenticated && socket?.readyState===1)socket.send(JSON.stringify({type:'presence',...pageInfo()}));}
@@ -1122,6 +1129,6 @@
     setInterval(()=>{if(document.hidden)return;if(activityDialog&&!activityDialog.hidden)for(const n of activityDialog.querySelectorAll('[data-reset-at]')){const end=Number(n.dataset.resetAt);n.textContent=resetText(end);n.classList.toggle('resetEnded',end<=Date.now());}positionFight();renderOps();for(const time of [...root.querySelectorAll('time[data-stamp]'),...flowRoot.querySelectorAll('time[data-stamp]')]) {if(time.getClientRects().length) time.textContent=elapsed(Number(time.dataset.stamp))+' ago';}},1000);
     render();
   }
-  async function initialize(){try{await Promise.all([restoreKey(),restoreCombatHair()]);mount();connect();}catch(err){console.error('[War Relay] Initialization failed',err);const warning=document.createElement('div');warning.textContent='War Relay failed to initialize. Check the console and reload.';warning.style.cssText='padding:8px;background:#633;color:white;font:12px system-ui';(safeContent()||document.body).prepend(warning);}}
+  async function initialize(){try{await Promise.all([restoreKey(),restoreCombatHair()]);mount();document.addEventListener('pointerup',cacheCombatHair,true);document.addEventListener('keyup',cacheCombatHair,true);connect();}catch(err){console.error('[War Relay] Initialization failed',err);const warning=document.createElement('div');warning.textContent='War Relay failed to initialize. Check the console and reload.';warning.style.cssText='padding:8px;background:#633;color:white;font:12px system-ui';(safeContent()||document.body).prepend(warning);}}
   if (document.body) initialize(); else document.addEventListener('DOMContentLoaded',initialize,{once:true});
 })();
