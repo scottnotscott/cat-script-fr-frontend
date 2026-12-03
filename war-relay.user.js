@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Feudal World War Relay
 // @namespace    scottnotscott.feudalworld
-// @version      0.9.57
+// @version      0.9.58
 // @match        https://www.torn.com/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
@@ -190,6 +190,37 @@
   function overviewPanel(body,m,v){const status=element('div','overviewStatus');status.append(presenceDot(m?.presence),element('b','',m?.page||'Unknown page'),element('small','',m?.platform==='PDA'?'Torn PDA · Mobile':m?.platform==='PC'?'Browser · PC assumed':'Client unknown'));if(me?.leader&&m?.version)status.append(element('small','','v'+m.version));body.append(status);if(v?.landAt>Date.now()&&v.destination)body.append(flightLine(v));body.append(hpBar('HP',v?.life,v?.maxLife,true,!!v?.at&&Date.now()-v.at>90000));const tiles=element('div','statTiles');for(const [label,value] of [['⚡ Energy',v?.energy==null?'—':v.energy+'/'+(v.maxEnergy??'?')],['Available hits',metricHits(v)],['Relay heartbeat',metricAge(m?.seenAt)],['Torn activity',metricAge(m?.tornLastAt)],['🍻 Booster',metricCooldown(v?.boosterUntil)],['💉 Medical',metricCooldown(v?.medicalUntil)],['💊 Drug',metricCooldown(v?.drugUntil)]]){const tile=statTile(label,value);if(label==='🍻 Booster'){tile.tabIndex=0;tile.setAttribute('role','button');tile.title='View recorded booster usage';const show=()=>{activityTab='Boosters';armouryQuery={...armouryQuery,boosterHistory:true,boosterPage:1};loadActivity();};tile.onclick=show;tile.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();show();}};}tiles.append(tile);}const minutes=m?.relayMinutes;const rank=Number.isFinite(minutes)&&minutes>0?1+sharedMembers.filter(x=>Number.isFinite(x.relayMinutes)&&x.relayMinutes>minutes).length:null;const relay=statTile('Total relay time',Number.isFinite(minutes)?minutes.toLocaleString('en-GB')+' min':'—');relay.append(element('small','relayRank',rank===null?'Unranked':'Rank #'+rank));relay.tabIndex=0;relay.setAttribute('role','button');relay.title='Open lifetime relay activity leaderboard';relay.onclick=()=>openLeaderboard('activity','life');relay.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();relay.click();}};tiles.append(relay);body.append(tiles,overviewTagsPanel(m?.id));if(m?.name===me?.name){const form=element('form','sayForm'),label=element('label','','Say something'),input=element('input','');input.type='text';input.maxLength=48;input.placeholder='Your faction status';input.value=pendingSay??m.say??'';label.append(input);const save=element('button','','Save'),clear=element('button','','Clear'),note=element('small','panelNote','Letters numbers and spaces only · Visible to faction members');save.type='submit';clear.type='button';const submit=value=>{pendingSay=value.slice(0,240).replace(/[^a-zA-Z0-9 ]/g,'').replace(/\\s+/g,' ').trim().slice(0,48);input.value=pendingSay;note.textContent='Saved locally · Sending on next heartbeat';reportPresence();};input.oninput=()=>{input.value=input.value.replace(/[^a-zA-Z0-9 ]/g,'');};form.onsubmit=e=>{e.preventDefault();submit(input.value);};clear.onclick=()=>submit('');form.append(label,save,clear,note);body.append(form);}}
   function wealthPanel(body,d,week){periodNav(body,week);if(!d?.base||!Number.isFinite(d.base.networth)){body.append(element('p','emptyState','No net worth readings for this week.'));return;}const gain=d.delta?.networth;const tiles=element('div','statTiles');tiles.append(statTile('Starting net worth','$'+compactStat(d.base.networth)),statTile('Net change',Number.isFinite(gain)?(gain>=0?'+$':'−$')+compactStat(Math.abs(gain)):'—',gain<0?'negative':'positive'));body.append(tiles,statTile('Latest net worth','$'+compactStat(d.latest?.networth)));if(d.since)body.append(element('small','panelNote','Baseline '+new Date(d.since).toISOString().slice(0,16).replace('T',' ')+' TCT'));}
   function statLines(body,values){for(const [k,v] of Object.entries(values||{})){const row=element('div','activityRow');row.append(element('b','',k.replace(/_/g,' ')),element('span','',typeof v==='number'?v.toLocaleString('en-GB',{maximumFractionDigits:2}):String(v)));body.append(row);}}
+  const hairCacheSlot='fw.relay.combatHair';
+  const combatHairPattern=/^hair-[a-z0-9_-]{1,80}-[mf]\.webp$/i;
+  let combatHair={};
+  async function restoreCombatHair(){
+    try{combatHair=JSON.parse(await readStored(hairCacheSlot)||'{}')||{};}catch{combatHair={};}
+  }
+  function observedCombatHair(id){
+    if(document.visibilityState!=='visible'||!document.hasFocus()||currentPage()!=='Attack')return '';
+    const target=new URLSearchParams(location.search).get('user2ID');
+    const self=sharedMembers.find(member=>member.name===me?.name)?.id;
+    const index=String(id)===String(self)?0:String(id)===target?1:-1;
+    if(index<0||!target||String(self)===target)return '';
+    // Torn's two-player layout renders me first and the rival second.
+    // Its single-player layout can switch subjects without changing the URL.
+    const groups=document.querySelectorAll('[class*="players___"]');
+    if(groups.length!==1)return '';
+    const panels=Array.from(groups[0].children).filter(node=>Array.from(node.classList).some(cls=>cls.startsWith('player___')));
+    if(panels.length!==2)return '';
+    const models=panels[index].querySelectorAll('[class*="playerWindow___"] [id="modelLayersContainer"]');
+    if(models.length!==1)return '';
+    const hair=new Set();
+    for(const img of models[0].querySelectorAll('img[src*="/user_model/hairstyles/"]')){
+      if(!img.getClientRects().length)continue;
+      const url=new URL(img.src,location.href);
+      const base='/images/v2/user_model/hairstyles/';
+      if(url.origin!==location.origin||!url.pathname.startsWith(base))continue;
+      const file=url.pathname.slice(base.length).replace(/@[234]x\.webp$/,'.webp');
+      if(combatHairPattern.test(file))hair.add(file);
+    }
+    return hair.size===1?[...hair][0]:'';
+  }
   function equipmentCard(label,item,position=''){
     const card=element('div','loadoutSlot '+position);
     card.append(element('small','',label));
@@ -201,6 +232,10 @@
       card.append(sprite);
     }
     card.append(element('strong','',item.name));
+    const ratings=[['Armour',item.stats?.armor],['Accuracy',item.stats?.accuracy],['Damage',item.stats?.damage]]
+      .filter(([,value])=>Number.isFinite(value)).map(([label,value])=>label+' '+value.toLocaleString('en-GB',{maximumFractionDigits:2}));
+    if(ratings.length)card.append(element('span','',ratings.join(' · ')));
+    if(item.coverage?.length)card.append(element('span','','Coverage · '+item.coverage.map(part=>part.name+' '+part.value.toLocaleString('en-GB',{maximumFractionDigits:2})+'%').join(', ')));
     for(const bonus of item.bonuses||[])card.append(element('span','gold',bonus.name+(bonus.value==null?'':' ('+bonus.value+')')));
     if(item.mods?.length)card.append(element('span','','Mods · '+item.mods.join(', ')));
     if(item.ammo){
@@ -240,7 +275,7 @@
     if(garage.carsAt)body.append(element('small','panelNote','Cars checked '+metricAge(garage.carsAt)));
     draw();
   }
-  function equipmentFigure(equipment,clothing=[]){
+  function equipmentFigure(equipment,clothing=[],hair=''){
     const figure=element('div','equipmentFigure');
     figure.setAttribute('role','img');
     figure.setAttribute('aria-label','Clothing and armour preview on a standard body model');
@@ -259,11 +294,14 @@
       layer.src=assetBase+path;
       figure.append(layer);
     }
-    addLayer('body/body-m.webp',true);
+    const hasHair=typeof hair==='string'&&combatHairPattern.test(hair);
+    const variant=hasHair?hair.slice(-6,-5):'m';
+    addLayer('body/body-'+variant+'.webp',true);
+    if(hasHair)addLayer('hairstyles/'+hair);
     const armour=[7,8,4,9,6].map(slot=>equipment.find(item=>item.slot===slot)?.id);
     const layers=new Set([...clothing.map(item=>item.id).filter(id=>!armour.includes(id)),...armour]);
     for(const id of layers){
-      if(Number.isSafeInteger(id)&&id>0)addLayer('items/'+id+'m.webp');
+      if(Number.isSafeInteger(id)&&id>0)addLayer('items/'+id+variant+'.webp');
     }
     return figure;
   }
@@ -280,7 +318,24 @@
       const slots=[[6,'Head'],[1,'Primary'],[4,'Body'],[2,'Secondary'],[9,'Hands'],[3,'Melee'],[7,'Legs'],[5,'Temporary'],[8,'Feet']];
       const stage=element('div','equipmentStage');
       const clothingItems=Array.isArray(snapshot.clothing)?snapshot.clothing:[];
-      stage.append(equipmentFigure(snapshot.equipment,clothingItems));
+      const memberId=String(activityId??'');
+      const cachedHair=combatHair[memberId];
+      stage.append(equipmentFigure(snapshot.equipment,clothingItems,cachedHair?.file));
+      if(cachedHair?.at)body.append(element('small','panelNote','Combat hair seen '+metricAge(cachedHair.at)+' · This device'));
+      const seenHair=observedCombatHair(memberId);
+      if(seenHair&&seenHair!==cachedHair?.file){
+        const remember=element('button','','Remember combat hair');
+        remember.onclick=()=>{
+          const file=observedCombatHair(memberId);
+          if(!file)return;
+          combatHair[memberId]={file,at:Date.now()};
+          const latest=Object.entries(combatHair).sort(([,a],[,b])=>b.at-a.at).slice(0,100);
+          combatHair=Object.fromEntries(latest);
+          void writeStored(hairCacheSlot,JSON.stringify(combatHair));
+          activitySignature='';renderActivity();
+        };
+        body.append(remember);
+      }
       for(const [slot,label] of slots){
         const item=snapshot.equipment.find(row=>row.slot===slot);
         stage.append(equipmentCard(label,item,'slot'+slot));
@@ -337,10 +392,10 @@
     if (!title || !flowRoot) return;
     if(connectionNote){connectionNote.textContent=status;connectionNote.hidden=signedIn&&status==='Connected';}
     if(loginForm)loginForm.hidden=signedIn||!!key;
-    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.57';
+    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.58';
     balanceLabel.hidden=!me||!ownBalance;
     balanceLabel.textContent=ownBalance?balanceText(ownBalance):'';
-    title.title=status+' · v0.9.57';
+    title.title=status+' · v0.9.58';
     const signature=JSON.stringify(order || null);
     if (signature!==lastOrder) {
       lastOrder=signature;
@@ -445,7 +500,7 @@
  const sub=selected.find(t=>!/^(equipment|supplies|general)$/i.test(t));return sub||selected[0]||candidates.find(t=>categories.test(t))||'';
  }
   function targetNameFromPage(id,root){if(!id)return '';for(const a of root.querySelectorAll('a[href*="XID="]')){try{if(new URL(a.href,location.href).searchParams.get('XID')!==id)continue;const t=a.textContent.trim();if(/^[\w-]{2,30}$/.test(t)&&t!==id)return t;}catch{}}const heading=[...root.querySelectorAll('[class*="defender"] [class*="name"],[class*="opponent"] [class*="name"]')].map(n=>n.textContent.trim()).find(t=>/^[\w-]{2,30}$/.test(t)&&t!==id);return heading||'';}
-  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.57',say:pendingSay};}
+  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.58',say:pendingSay};}
 
   let pendingSay;
   function reportPresence(){if(authenticated && socket?.readyState===1)socket.send(JSON.stringify({type:'presence',...pageInfo()}));}
@@ -1067,6 +1122,6 @@
     setInterval(()=>{if(document.hidden)return;if(activityDialog&&!activityDialog.hidden)for(const n of activityDialog.querySelectorAll('[data-reset-at]')){const end=Number(n.dataset.resetAt);n.textContent=resetText(end);n.classList.toggle('resetEnded',end<=Date.now());}positionFight();renderOps();for(const time of [...root.querySelectorAll('time[data-stamp]'),...flowRoot.querySelectorAll('time[data-stamp]')]) {if(time.getClientRects().length) time.textContent=elapsed(Number(time.dataset.stamp))+' ago';}},1000);
     render();
   }
-  async function initialize(){try{await restoreKey();mount();connect();}catch(err){console.error('[War Relay] Initialization failed',err);const warning=document.createElement('div');warning.textContent='War Relay failed to initialize. Check the console and reload.';warning.style.cssText='padding:8px;background:#633;color:white;font:12px system-ui';(safeContent()||document.body).prepend(warning);}}
+  async function initialize(){try{await Promise.all([restoreKey(),restoreCombatHair()]);mount();connect();}catch(err){console.error('[War Relay] Initialization failed',err);const warning=document.createElement('div');warning.textContent='War Relay failed to initialize. Check the console and reload.';warning.style.cssText='padding:8px;background:#633;color:white;font:12px system-ui';(safeContent()||document.body).prepend(warning);}}
   if (document.body) initialize(); else document.addEventListener('DOMContentLoaded',initialize,{once:true});
 })();
