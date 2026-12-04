@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Feudal World War Relay
 // @namespace    scottnotscott.feudalworld
-// @version      0.9.61
+// @version      0.9.62
 // @match        https://www.torn.com/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
@@ -178,6 +178,13 @@
   function resetText(end,now=Date.now()){const n=Math.max(0,Math.ceil((end-now)/1000));if(!n)return 'Period ended · Archived';const days=Math.floor(n/86400),hours=Math.floor(n%86400/3600),mins=Math.floor(n%3600/60),secs=n%60;return 'Resets in '+(days?days+'d ':'')+(hours?hours+'h ':'')+(mins?mins+'m ':'')+secs+'s';}
   function resetCounter(end,label){const bar=element('div','resetCounter'),timer=element('strong','resetTime',resetText(end));timer.dataset.resetAt=String(end);bar.append(timer,element('small','',label+' · '+new Date(end).toLocaleDateString('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})+' 00:00 TCT'));return bar;}
   function periodNav(body,week){week=currentWeek(week);const bar=element('div','periodNav'),prev=element('button','','‹'),next=element('button','','›');prev.title='Previous week';next.title='Next week';prev.onclick=()=>{armouryQuery={...armouryQuery,week:week-604800000};loadActivity();};next.disabled=week+604800000>Date.now();next.onclick=()=>{armouryQuery={...armouryQuery,week:week+604800000};loadActivity();};const fmt=t=>new Date(t).toLocaleDateString('en-GB',{day:'numeric',month:'short',timeZone:'UTC'});bar.append(prev,element('b','',fmt(week)+' – '+fmt(week+6*86400000)+' · TCT'),next);body.append(bar,resetCounter(week+604800000,'Weekly reset'));}
+  function reportDonut(parts,label){
+    const valid=parts.filter(p=>Number.isFinite(p.n)&&p.n>0),total=valid.reduce((a,p)=>a+p.n,0),wrap=element('div','analyticsDonut');if(!total)return wrap;
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 150 150');svg.setAttribute('role','img');svg.setAttribute('aria-label',label+': '+valid.map(p=>p.label+' '+p.n).join(', '));let offset=0;
+    for(const p of valid){const c=document.createElementNS(ns,'circle'),share=p.n/total*100;for(const [k,v] of Object.entries({cx:75,cy:75,r:54,fill:'none',stroke:p.color,'stroke-width':23,pathLength:100,'stroke-dasharray':share+' '+(100-share),'stroke-dashoffset':-offset,transform:'rotate(-90 75 75)'}))c.setAttribute(k,String(v));svg.append(c);offset+=share;}
+    for(const [y,value,size] of [[72,label,11],[89,compactStat(total),16]]){const t=document.createElementNS(ns,'text');t.setAttribute('x','75');t.setAttribute('y',String(y));t.setAttribute('text-anchor','middle');t.setAttribute('fill','currentColor');t.setAttribute('font-size',String(size));t.textContent=value;svg.append(t);}
+    const legend=element('div','analyticsLegend');for(const p of valid){const l=element('div','reportLine'),name=element('span','',p.label),dot=element('i','');dot.style.background=p.color;name.prepend(dot);l.append(name,element('b','',(100*p.n/total).toFixed(1)+'%'));legend.append(l);}wrap.append(svg,legend);return wrap;
+  }
   function reportPanel(body,r,comparison,member){
     const controls=element('div','roomNav reportControls'),period=element('select',''),other=element('select','');
     for(const [v,label] of [['month','This month'],['week','This week'],['day','Last 24 hours'],['7d','Last 7 days'],['30d','Last 30 days'],['1y','Last year'],['life','Lifetime recorded']])period.add(new Option(label,v));
@@ -185,18 +192,22 @@
     period.onchange=other.onchange=()=>{armouryQuery={...armouryQuery,reportPeriod:period.value,compareId:other.value};void loadActivity();};controls.append(period,other);body.append(controls);
     if(activityLoading){body.append(element('p','','Loading reports…'));return;}if(!r){body.append(element('p','emptyState','No report received. Update the relay backend.'));return;}
     const v=r.values||{},fmt=(n,unit='')=>Number.isFinite(n)?(unit==='$'?(n<0?'−$':'$')+compactStat(Math.abs(n)):compactStat(n)+unit):'—';
-    const section=(name,rows)=>{const card=element('section','progressReport'),tiles=element('div','statTiles');card.append(element('h4','',name));for(const [label,n,unit] of rows)tiles.append(statTile(label,fmt(n,unit)));card.append(tiles);body.append(card);return card;};
+    const section=(name,rows)=>{const card=element('section','progressReport analyticsCard'),tiles=element('div','statTiles');const themes={'Gym progression':['🏋','#dfa84f'],'Combat':['⚔','#df7777'],'Energy expenditure':['⚡','#dfa84f'],'Drugs & boosters':['💊','#89c987'],'Travel & racing':['✈','#6bbfce'],'Medical & awards':['✚','#89c987'],'Net worth':['$','#89c987'],'Racing performance':['🏁','#6bbfce'],'Rehab':['✚','#df7777']};const theme=themes[name]||['','#93b5c1'];card.style.setProperty('--report-accent',theme[1]);card.append(element('h4','',theme[0]+' '+name));for(const [label,n,unit] of rows)tiles.append(statTile(label,fmt(n,unit)));card.append(tiles);body.append(card);return card;};
     const keys=['strength','defense','speed','dexterity'],sum=x=>keys.every(k=>Number.isFinite(x?.[k]))?keys.reduce((a,k)=>a+x[k],0):null;
     const gain=sum(v),gym=section('Gym progression',[['Total gains',gain],['Gym energy',v.gymenergy,' E'],['Stats gained / E',Number.isFinite(gain)&&v.gymenergy>0?gain/v.gymenergy:null]]);
     const dates=keys.map(k=>r.coverage?.[k]).filter(Boolean),from=dates.length===4?Math.max(...dates.map(d=>d.from)):null,to=dates.length===4?Math.min(...dates.map(d=>d.to)):null;
     if(from!==null&&to>from&&dates.every(d=>d.from===from&&d.to===to)){const days=(to-from)/86400000;gym.append(statTile('Recorded gains / day',fmt(gain===null?null:gain/days)));}
-    const dist=element('div','progressDistribution');for(const [i,k] of keys.entries()){const n=v[k];if(n>0){const p=element('span','');p.style.background=['#df9e43','#ce6767','#69aeb5','#76b96d'][i];p.style.flex=String(n);p.title=k+': '+n;dist.append(p);}}gym.append(dist);
+    const dist=element('div','progressDistribution');for(const [i,k] of keys.entries()){const n=v[k];if(n>0){const p=element('span','');p.style.background=['#df9e43','#ce6767','#69aeb5','#76b96d'][i];p.style.flex=String(n);p.title=k+': '+n;dist.append(p);}}gym.append(dist);const parts=keys.map((k,i)=>({label:k,n:v[k],color:['#df9e43','#ce6767','#69aeb5','#76b96d'][i]})).filter(x=>x.n>0);if(parts.length)gym.append(reportDonut(parts,'Stat gains'));
     for(const [i,k] of keys.entries()){const line=element('div','reportLine');line.append(element('span','',['Strength','Defence','Speed','Dexterity'][i]),element('b',v[k]<0?'negative':'positive',fmt(v[k])));gym.append(line);}
     const combat=section('Combat',[['Outgoing attacks',r.attacks],['Respect',r.respect],['Respect / attack',r.attacks>0?r.respect/r.attacks:null],['Damage',v.damage],['Money mugged',v.moneyMugged,'$']]);
     for(const [k,n] of Object.entries(r.outcomes||{}).sort((a,b)=>b[1]-a[1])){const line=element('div','reportLine');line.append(element('span','',k),element('b','',String(n)));combat.append(line);}
     const expenditure=section('Energy expenditure',[['Recorded gym energy',v.gymenergy,' E'],['Attack energy (nominal)',Number.isFinite(r.attacks)?r.attacks*25:null,' E']]);expenditure.append(element('small','panelNote','Nominal attacks ×25 is not measured expenditure; refunds, assists and other exceptions may change it. Total energy balance is not available.'));
     section('Drugs & boosters',[['Xanax taken',v.xanaxTaken],['Faction Xanax used / withdrawn',r.armouryXanax],['Overdoses',v.overdoses],['Energy refills',v.energyRefills],['Boosters used',v.boosters]]);
     section('Travel & racing',[['Trips',v.travelTrips],['Recorded travel time counter gain',v.travelTime],['Items bought abroad',v.itemsImported],['Completed races',r.races],['Racing skill gains',v.raceSkill]]);
+    const racing=section('Racing performance',[['Race points earned',v.racePoints],['Race wins',v.raceWins],['Days raced',r.raceDays],['Skill gained',v.raceSkill]]);
+    for(const t of r.tracks||[]){const c=element('div','analyticsTrack');c.append(element('h4','',t.name),element('p','',t.races+' finished races · '+(t.knownSkill?t.skillGain.toFixed(4)+' skill gained':'Skill gain —')));if(t.knownPositions){const podium=element('div','statTiles');for(const [i,label] of ['🥇 First','🥈 Second','🥉 Third'].entries())podium.append(statTile(label,String(t.podiums[i])));c.append(podium,element('small','panelNote',t.knownPositions+'/'+t.races+' results recorded'));}racing.append(c);}
+    section('Rehab',[['Rehab sessions',v.rehabs],['Rehab spending',v.rehabCost,'$'],['Cannabis taken',v.cannabisTaken]]);
+    if(Object.keys(r.outcomes||{}).length)combat.append(reportDonut(Object.entries(r.outcomes).map(([label,n],i)=>({label,n,color:['#75be85','#d6a752','#6bbfce','#d57575','#a5a0cf','#8d9da5'][i%6]})),'Attacks'));
     section('Medical & awards',[['Revives',v.revives],['Revive skill gain',v.reviveSkill],['Medical items',v.medicalItems],['Blood withdrawn',v.bloodWithdrawn],['Awards',v.awards],['Honours',v.honors]]);
     const wealth=section('Net worth',[['Net change',v.networth,'$'],['Latest recorded',r.coverage?.networth?.latest,'$']]);
     const points=(r.series||[]).filter(p=>Number.isFinite(p.value)&&Number.isFinite(p.at));if(points.length>1){const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 300 100');svg.setAttribute('class','wealthTrend');const min=Math.min(...points.map(p=>p.value)),max=Math.max(...points.map(p=>p.value)),first=points[0].at,last=points[points.length-1].at;const line=document.createElementNS(ns,'polyline');line.setAttribute('points',points.map(p=>(5+290*(p.at-first)/Math.max(1,last-first))+','+(95-90*(p.value-min)/Math.max(1,max-min))).join(' '));line.setAttribute('fill','none');line.setAttribute('stroke','#80c98b');line.setAttribute('stroke-width','2');svg.append(line);wealth.append(svg,element('small','panelNote','Daily recorded net worth · '+fmt(min,'$')+' – '+fmt(max,'$')));}
@@ -434,10 +445,10 @@
     if (!title || !flowRoot) return;
     if(connectionNote){connectionNote.textContent=status;connectionNote.hidden=signedIn&&status==='Connected';}
     if(loginForm)loginForm.hidden=signedIn||!!key;
-    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.61';
+    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.62';
     balanceLabel.hidden=!me||!ownBalance;
     balanceLabel.textContent=ownBalance?balanceText(ownBalance):'';
-    title.title=status+' · v0.9.61';
+    title.title=status+' · v0.9.62';
     const signature=JSON.stringify(order || null);
     if (signature!==lastOrder) {
       lastOrder=signature;
@@ -542,7 +553,7 @@
  const sub=selected.find(t=>!/^(equipment|supplies|general)$/i.test(t));return sub||selected[0]||candidates.find(t=>categories.test(t))||'';
  }
   function targetNameFromPage(id,root){if(!id)return '';for(const a of root.querySelectorAll('a[href*="XID="]')){try{if(new URL(a.href,location.href).searchParams.get('XID')!==id)continue;const t=a.textContent.trim();if(/^[\w-]{2,30}$/.test(t)&&t!==id)return t;}catch{}}const heading=[...root.querySelectorAll('[class*="defender"] [class*="name"],[class*="opponent"] [class*="name"]')].map(n=>n.textContent.trim()).find(t=>/^[\w-]{2,30}$/.test(t)&&t!==id);return heading||'';}
-  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.61',say:pendingSay};}
+  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.62',say:pendingSay};}
 
   let pendingSay;
   function reportPresence(){if(authenticated && socket?.readyState===1)socket.send(JSON.stringify({type:'presence',...pageInfo()}));}
@@ -996,7 +1007,7 @@
 
     }
     const members=ops.resources || [], now=Date.now();
-    const isFresh=m=>Number.isFinite(m.at)&&now-m.at<=90000;
+    const isFresh=m=>Number.isFinite(m.at)&&now-m.at<=(m.online?90000:360000);
     const connected=members.filter(m=>m.online);
     const fresh=connected.filter(m=>isFresh(m)&&Number.isFinite(m.energy));
     const ready=fresh.filter(m=>m.energy>=25&&/^(ok|okay)$/i.test(m.status||''));
@@ -1010,7 +1021,7 @@
     if(sig===opsKey||opsBox.lastChild.querySelector('.rosterSettings'))return;opsKey=sig;
     const readings=opsBox.lastChild;
     const totals=element('div','energyTotals');
-    for(const [name,value,sub] of [['Connected E',sum(fresh),connected.length+' connected'],['Ready hits',hits(ready),sum(ready)+' E · '+ready.length+' members'],['Offline E*',sum(members.filter(m=>!m.online&&Number.isFinite(m.energy))),'Last known']]){
+    for(const [name,value,sub] of [['Connected E',sum(fresh),connected.length+' connected'],['Ready hits',hits(ready),sum(ready)+' E · '+ready.length+' members'],['Offline E',sum(members.filter(m=>!m.online&&isFresh(m)&&Number.isFinite(m.energy))),members.filter(m=>!m.online&&isFresh(m)&&Number.isFinite(m.energy)).length+' fresh readings']]){
       const cell=element('div','energyTotal');cell.append(element('small','',name),element('b','',String(value)),element('small','energySummarySub',sub));totals.append(cell);
     }
     const toolbar=element('div','energyToolbar'),scope=element('div','energyScope');
@@ -1022,12 +1033,12 @@
     if(!compact){const header=element('div','chainEnergyGrid chainEnergyHead');for(const name of ['Member','Energy / hits','🍻 Booster','💉 Medical','💊 Drug','HP'])header.append(element('span','',name));table.append(header);}
     const rows=members.map(v=>({v,m:sharedMembers.find(m=>m.id===v.id)||v})).filter(({v})=>(!connectedEnergyOnly||v.online)&&rosterMatches(v,rosterFilters.energy)).sort((a,b)=>rosterCompare(a,b,energySort));
     for(const {v:m,m:shared} of rows){
-      const stale=!m.online||!isFresh(m),row=element('div',compact?'chainEnergyCard':'chainEnergyGrid');
+      const stale=!isFresh(m),row=element('div',compact?'chainEnergyCard':'chainEnergyGrid');
       row.classList.toggle('chainEnergyStale',stale);
       const person=element('div','chainEnergyPerson'),name=element('div','chainEnergyName');
       name.append(presenceDot(m.presence||(m.online?'online':'offline')),element('b','',m.name));
       const info=element('small','chainEnergyStatus',!m.at?'No reading':stale?'Seen '+compactAge(shared.seenAt||m.at):(/abroad/i.test(m.status||'')?(m.statusDescription&&/abroad|in |hospital/i.test(m.statusDescription)?m.statusDescription:m.destination&&m.destination!=='Torn'?'Abroad · '+m.destination:'Abroad'):m.statusDescription||m.status||'Unknown'));
-      person.append(name,info);
+      person.append(name,info);if(!m.online&&m.at&&!stale)person.append(element('small','chainEnergyStatus','API '+compactAge(m.at)));
       const energy=element('div','chainEnergyValue');
       energy.append(element('b','',Number.isFinite(m.energy)?m.energy+'e'+(stale?'*':''):'—'),element('small','',Number.isFinite(m.energy)?metricHits(m)+' hits'+(stale?'*':''):''));
       const health=hpBar('',m.life,m.maxLife,true,stale);
@@ -1044,7 +1055,7 @@
       row.tabIndex=0;row.setAttribute('role','button');row.onclick=()=>openActivity(m.id,m.name);row.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openActivity(m.id,m.name);}};table.append(row);
     }
     if(!rows.length)table.append(element('p','emptyState','No members match this view.'));
-    readings.replaceChildren(totals,toolbar,table,element('small','energyFoot','* Last known readings. Ready hits count connected members with fresh energy and Okay status.'));
+    readings.replaceChildren(totals,toolbar,table,element('small','energyFoot','* Stale readings. Offline E includes only fresh API readings; ready hits require Relay connection and Okay status.'));
 
   }
   function mount() {
@@ -1099,6 +1110,7 @@
     panel = document.createElement('details');
     style.textContent += '\nsummary:has(>.shortcuts){display:flex!important;flex-wrap:wrap!important;align-items:center!important;gap:4px 8px!important;min-height:0!important;height:auto!important;overflow:visible!important;padding:8px 10px!important}summary>.shortcuts{position:static!important;float:none!important;transform:none!important;display:flex!important;justify-content:flex-end!important;flex:0 0 100%!important;order:-1!important;gap:5px!important;margin:0!important}summary>.titleLabel{min-width:0;overflow-wrap:anywhere;flex:1 1 auto}summary>.relayBalance{flex:0 1 auto;overflow-wrap:anywhere}.leaderboardControls{display:grid!important;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);width:100%;gap:4px}.leaderboardControls select{width:100%!important;min-width:0!important;max-width:100%!important;font-size:12px}.progressReport{border:1px solid #46565c;border-radius:5px;padding:9px;margin:10px 0}.progressReport h4{color:#e5c777}.progressDistribution{display:flex;height:12px;border-radius:5px;overflow:hidden;margin:10px 0}.progressLine{display:grid;grid-template-columns:1fr auto 48px;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #39464d}.progressLine i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}.progressLine small{text-align:right;color:#a9bbc6}.progressReport .statTiles{margin-top:8px}';
     style.textContent+='\n.reportControls{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:5px}.reportControls select{min-width:0;width:100%;font-size:12px}.reportLine{display:flex;justify-content:space-between;gap:6px;padding:6px 0;border-bottom:1px solid #39464d;align-items:center}.wealthTrend{width:100%;height:auto;margin-top:8px;background:#1c282e;border-radius:4px}.compareMetric{padding:5px 0}.compareMetric .reportLine{font-size:12px}.compareBars{display:grid;grid-template-columns:1fr 1fr;gap:5px}.compareOther{color:#8ac8d2!important}';
+    style.textContent+='\n.analyticsCard{border-color:var(--report-accent);background:linear-gradient(145deg,#29363c,#202a30);margin:12px 0;padding:12px}.analyticsCard>h4{color:var(--report-accent);font-size:16px;margin:0 0 12px}.analyticsCard .statTiles{gap:8px}.analyticsDonut{display:grid;grid-template-columns:minmax(90px,1fr) minmax(0,1fr);align-items:center;gap:8px;margin:12px 0}.analyticsDonut svg{width:100%;max-width:180px;color:#e4ecef}.analyticsLegend{min-width:0;font-size:11px}.analyticsLegend .reportLine{gap:3px}.analyticsLegend i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:4px}.analyticsTrack{border-top:1px solid #46565c;padding:8px 0}.analyticsTrack h4{color:#83c5d2;margin:4px 0}';
     title = document.createElement('summary');titleLabel=element('span','titleLabel');const shortcuts=element('span','shortcuts');for(const [label,url] of [['Chain','https://www.torn.com/factions.php?step=your&type=1#/war/chain'],['Meds','https://www.torn.com/factions.php?step=your&type=1#/tab=armoury&start=0&sub=medical'],['Fly','https://www.torn.com/page.php?sid=travel']]){const link=element('a','shortcut',label);link.href=url;link.title=label==='Meds'?'Heal / self-hospitalize':label;link.addEventListener('click',e=>{e.stopPropagation();});shortcuts.append(link);}balanceLabel=element('span','relayBalance');balanceLabel.hidden=true;title.append(shortcuts,titleLabel,balanceLabel);
     try{panel.open=localStorage.getItem('fw.relay.faction.open')!=='0';}catch{panel.open=true;}
     output=element('section','feed');
