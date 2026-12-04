@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Feudal World War Relay
 // @namespace    scottnotscott.feudalworld
-// @version      0.9.62
+// @version      0.9.63
 // @match        https://www.torn.com/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
@@ -445,10 +445,10 @@
     if (!title || !flowRoot) return;
     if(connectionNote){connectionNote.textContent=status;connectionNote.hidden=signedIn&&status==='Connected';}
     if(loginForm)loginForm.hidden=signedIn||!!key;
-    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.62';
+    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.63';
     balanceLabel.hidden=!me||!ownBalance;
     balanceLabel.textContent=ownBalance?balanceText(ownBalance):'';
-    title.title=status+' · v0.9.62';
+    title.title=status+' · v0.9.63';
     const signature=JSON.stringify(order || null);
     if (signature!==lastOrder) {
       lastOrder=signature;
@@ -553,7 +553,7 @@
  const sub=selected.find(t=>!/^(equipment|supplies|general)$/i.test(t));return sub||selected[0]||candidates.find(t=>categories.test(t))||'';
  }
   function targetNameFromPage(id,root){if(!id)return '';for(const a of root.querySelectorAll('a[href*="XID="]')){try{if(new URL(a.href,location.href).searchParams.get('XID')!==id)continue;const t=a.textContent.trim();if(/^[\w-]{2,30}$/.test(t)&&t!==id)return t;}catch{}}const heading=[...root.querySelectorAll('[class*="defender"] [class*="name"],[class*="opponent"] [class*="name"]')].map(n=>n.textContent.trim()).find(t=>/^[\w-]{2,30}$/.test(t)&&t!==id);return heading||'';}
-  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.62',say:pendingSay};}
+  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.63',say:pendingSay};}
 
   let pendingSay;
   function reportPresence(){if(authenticated && socket?.readyState===1)socket.send(JSON.stringify({type:'presence',...pageInfo()}));}
@@ -886,26 +886,45 @@
     sized.sort((a,b)=>b.r.width*b.r.height-a.r.width*a.r.height);
     return sized[0]?.n||null;
   }
-  let tornLogoAnchor=null;
+  let tornLogoAnchor=null,logoOverlayHost=null,logoPositionRestore=null;
+  function detachLogoOrder(){
+    if(logoOverlayHost?.parentNode)logoOverlayHost.remove();
+    if(logoPositionRestore){
+      const {node,value,priority}=logoPositionRestore;
+      if(node.style.getPropertyValue('position')==='relative'&&node.style.getPropertyPriority('position')===''){
+        if(value)node.style.setProperty('position',value,priority);else node.style.removeProperty('position');
+      }
+      logoPositionRestore=null;
+    }
+    tornLogoAnchor=null;
+    if(personalHeader)personalHeader.hidden=true;
+  }
   function placePersonal(){
-    if(!personalHeader)return;
-    personalHeader.hidden=true;
-    if(!order?.text||order.coverLogo===false)return;
-    // Keep the same verified game-logo element while scrolling. Never promote
-    // an arbitrary visible page logo to the header anchor.
-    if(!tornLogoAnchor?.isConnected)tornLogoAnchor=findTornLogo();
-    if(!tornLogoAnchor)return;
-    const r=tornLogoAnchor.getBoundingClientRect();
-    if(r.width<45||r.width>260||r.height<20||r.height>135||r.top<0||r.top>120||r.bottom>innerHeight||r.left<0||r.right>innerWidth)return;
-    const css=getComputedStyle(tornLogoAnchor);
-    if(css.display==='none'||css.visibility==='hidden')return;
-    const hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
-    if(!hit||!(tornLogoAnchor.contains(hit)||hit.contains(tornLogoAnchor)))return;
+    if(!personalHeader||!logoOverlayHost)return;
+    if(!order?.text||order.coverLogo===false){detachLogoOrder();return;}
+    // Anchor to the actual header element, not viewport coordinates. Native
+    // scrolling, sticky headers and WebView clipping now move both together.
+    if(!tornLogoAnchor?.isConnected||logoOverlayHost.parentElement!==tornLogoAnchor){
+      detachLogoOrder();
+      const node=findTornLogo();
+      if(!node||!node.isConnected||/^(IMG|INPUT|BR|HR|SVG|VIDEO|CANVAS)$/i.test(node.tagName))return;
+      const css=getComputedStyle(node);
+      if(css.position==='static'){
+        logoPositionRestore={node,value:node.style.getPropertyValue('position'),priority:node.style.getPropertyPriority('position')};
+        node.style.setProperty('position','relative');
+      }
+      tornLogoAnchor=node;
+      node.append(logoOverlayHost);
+    }
+    const r=tornLogoAnchor.getBoundingClientRect(),css=getComputedStyle(tornLogoAnchor);
+    if(r.width<45||r.width>260||r.height<20||r.height>135||css.display==='none'||css.visibility==='hidden'){detachLogoOrder();return;}
     const severity=['danger','warning','safe','neutral'].includes(order.severity)?order.severity:'neutral';
-    personalHeader.className='personalHeader logoOrder severity-'+severity+(order.pulse?' orderPulse':'');
-    personalHeader.textContent=order.text;personalHeader.title=order.text;
+    const cls='personalHeader logoOrder severity-'+severity+(order.pulse?' orderPulse':'');
+    if(personalHeader.className!==cls)personalHeader.className=cls;
+    if(personalHeader.textContent!==order.text){personalHeader.textContent=order.text;personalHeader.title=order.text;}
     const font=Math.max(8,Math.min(20,r.height*.34,r.width/Math.max(5,Math.min(20,order.text.length)*.52)));
-    personalHeader.style.cssText='position:fixed;left:'+r.left+'px;top:'+r.top+'px;width:'+r.width+'px;height:'+r.height+'px;font-size:'+font+'px';
+    const size=font.toFixed(2)+'px';
+    if(personalHeader.style.fontSize!==size)personalHeader.style.fontSize=size;
     personalHeader.hidden=false;
   }
   let flowHost, roomHost, newsControl, watcherNode, flowRoot;
@@ -1169,12 +1188,12 @@
     buildOps();
     guard=element('aside','banner','CHAIN BONUS WARNING · Outside target. Return to the faction war and select an enemy.');guard.hidden=true;guard.setAttribute('role','alert');
     roomTabs=element('div','roomTabs');const pages=[['Online',presence],['Energy',opsBox],['Orders',leaders,assignments],['Watch',watchSection]];const bar=element('div','roomNav');const content=element('div','roomContent');let active='Online';function choose(name){active=name;for(const [label,...nodes] of pages){for(const n of nodes)n.hidden=label!==name;const b=bar.querySelector('[data-tab="'+label+'"]');if(b)b.classList.toggle('selected',label===name);}if(name==='Energy')opsBox.open=true;if(name==='Orders')assignments.open=true;if(name==='Watch')watchSection.open=true;render();}for(const [label,...nodes] of pages){const b=element('button','',label);b.dataset.tab=label;b.onclick=()=>choose(label);bar.append(b);for(const n of nodes)content.append(n);}roomTabs.append(bar,content);panel.insertBefore(roomTabs,news);onlineTab.remove();globalTab.remove();output.remove();
-    personalHeader=element('div','personalHeader');personalHeader.hidden=true;const overlay=document.createElement('div');overlay.style.cssText='position:fixed;inset:0;z-index:2147483647;pointer-events:none';const overlayRoot=overlay.attachShadow({mode:'closed'});overlayRoot.append(style.cloneNode(true),personalHeader);document.documentElement.append(overlay);activityDialog=element('section','activityDialog memberDialog');activityDialog.hidden=true;
+    personalHeader=element('div','personalHeader');personalHeader.hidden=true;logoOverlayHost=document.createElement('span');logoOverlayHost.style.cssText='position:absolute!important;inset:0!important;display:block!important;overflow:hidden!important;z-index:2;pointer-events:none!important;margin:0!important;padding:0!important;border:0!important;box-sizing:border-box!important';const overlayRoot=logoOverlayHost.attachShadow({mode:'closed'});const logoStyle=document.createElement('style');logoStyle.textContent='.personalHeader{position:absolute!important;inset:0!important;width:100%!important;height:100%!important;margin:0!important;pointer-events:none!important}.personalHeader[hidden]{display:none!important}';overlayRoot.append(style.cloneNode(true),logoStyle,personalHeader);activityDialog=element('section','activityDialog memberDialog');activityDialog.hidden=true;
     takeoverDialog=element('section','activityDialog');takeoverDialog.hidden=true;orderHistoryBox=element('section','activityDialog');orderHistoryBox.hidden=true;const historyButton=element('button','','Order history');historyButton.onclick=()=>{const close=element('button','','Close');close.onclick=()=>orderHistoryBox.hidden=true;orderHistoryBox.replaceChildren(element('h4','','Order history'),close,...orderHistory.map(o=>{const r=element('div','activityRow');r.append(element('b','',o.text),element('small','',o.by+' · '+new Date(o.at).toLocaleString()));return r;}));orderHistoryBox.hidden=false;};panel.append(historyButton);root.append(style,owner,panel,takeoverDialog,orderHistoryBox);overlayRoot.append(activityDialog);roomHost=host;flowHost=document.createElement('div');flowHost.id='fw-inline-status';flowHost.style.cssText='display:block;position:static;width:100%;min-width:0;min-height:0;height:auto;flex:none;box-sizing:border-box;clear:both;overflow:visible';flowRoot=flowHost.attachShadow({mode:'closed'});flowRoot.append(style.cloneNode(true),flash,attackAlert,guard,extras);
     if(location.pathname==='/factions.php')layout(host,news);else {news.hidden=true;panel.open=false;mountRoom();}choose('Online');positionFlow();
     let scheduled=false;const observer=new MutationObserver(()=>{if(scheduled)return;scheduled=true;requestAnimationFrame(()=>{scheduled=false;positionFlow();});});observer.observe(document.body,{childList:true,subtree:true});window.addEventListener('hashchange',()=>{positionFlow();renderOps();});
     window.addEventListener('resize',()=>{headerRect=null;placePersonal(ops.personal);});
-    let headerFrame=0;window.addEventListener('scroll',()=>{if(!headerFrame)headerFrame=requestAnimationFrame(()=>{headerFrame=0;placePersonal(ops.personal);});},true);
+    // Logo overlay follows native header scrolling; no scroll handler needed.
     setInterval(()=>{if(document.hidden)return;if(activityDialog&&!activityDialog.hidden)for(const n of activityDialog.querySelectorAll('[data-reset-at]')){const end=Number(n.dataset.resetAt);n.textContent=resetText(end);n.classList.toggle('resetEnded',end<=Date.now());}positionFight();renderOps();for(const time of [...root.querySelectorAll('time[data-stamp]'),...flowRoot.querySelectorAll('time[data-stamp]')]) {if(time.getClientRects().length) time.textContent=elapsed(Number(time.dataset.stamp))+' ago';}},1000);
     render();
   }
