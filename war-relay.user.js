@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Feudal World War Relay
 // @namespace    scottnotscott.feudalworld
-// @version      0.9.66
+// @version      0.9.67
 // @match        https://www.torn.com/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
@@ -466,7 +466,11 @@
     if(!activityDialog||activityDialog.hidden)return;
     if(activityTab==='Pages'&&!me?.leader)activityTab='Overview';
     const m=sharedMembers.find(v=>String(v.id)===String(activityId)||v.name===activityId),v=(ops.resources||[]).find(r=>String(r.id)===String(m?.id));
-    const signature=JSON.stringify([me?.leader,leaderboardMode,leaderboardQuery,leaderboardData,m?.name,m?.page,m?.presence,m?.platform,m?.version,m?.say,m?.relayMinutes,sharedMembers.map(x=>[x.id,x.relayMinutes]),rankBadges[m?.id],rankBadgeDetails[m?.id],activityTab,detailedActivity,activityLoading,activityTab==='Loadout'?memberLoadout:null,activityTab==='Overview'?[v,viewedBalance]:activityTab==='Pages'?m?.visits:activityTab==='Attacking'?[attackView,m?.sent,m?.received]:null]);if(signature===activitySignature||activityDialog.querySelector('.sayForm input:focus'))return;activitySignature=signature;
+    // Only invalidate the active view when data consumed by that view changes.
+    const overview=activityTab==='Overview'?[m?.page,m?.presence,m?.platform,m?.version,m?.say,m?.relayMinutes,m?.seenAt,m?.tornLastAt,sharedMembers.map(x=>[x.id,x.relayMinutes]),rankBadges[m?.id],rankBadgeDetails[m?.id],v,viewedBalance]:null;
+    const tabData=activityTab==='Loadout'?memberLoadout:activityTab==='Pages'?m?.visits:activityTab==='Attacking'&&attackView!=='Summary'?[attackView,attackView==='Sent'?m?.sent:m?.received]:activityTab==='Overview'?overview:[armouryQuery,detailedActivity,activityLoading,activityTab==='Attacking'?attackView:null];
+    const signature=JSON.stringify([activityId,me?.leader,modernTheme,modernLoaded,leaderboardMode,leaderboardMode?[leaderboardQuery,leaderboardData,activityLoading]:[m?.name,activityTab,tabData]]);
+    if(signature===activitySignature||activityDialog.querySelector('.sayForm input:focus,.activityBody input:focus,.activityBody select:focus'))return;activitySignature=signature;
     if(leaderboardMode){renderLeaderboard();return;}
     const heading=element('div','activityHeading');heading.append(element('b','',m?.name||String(activityId)));const close=element('button','','Close');close.onclick=()=>{activityDialog.hidden=true;destroyCharts();lastAnimatedView='';activityRequest++;};heading.append(close);
     const nav=element('div','roomNav activityNav');for(const tab of ['Overview','Loadout',...(me?.leader?['Pages']:[]),...activityCategories]){const btn=element('button',tab===activityTab?'selected':'',tab);btn.onclick=()=>{activityTab=tab;if(activityCategories.includes(tab)){armouryQuery.reportPeriod=armouryQuery.reportPeriod||'month';void loadActivity();}else if(tab==='Loadout')void loadActivity();else renderActivity();};themeIcon(btn,tab);nav.append(btn);}
@@ -496,10 +500,10 @@
     if (!title || !flowRoot) return;
     if(connectionNote){connectionNote.textContent=status;connectionNote.hidden=signedIn&&status==='Connected';}
     if(loginForm)loginForm.hidden=signedIn||!!key;
-    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.66';
+    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.67';
     balanceLabel.hidden=!me||!ownBalance;
     balanceLabel.textContent=ownBalance?balanceText(ownBalance):'';
-    title.title=status+' · v0.9.66';
+    title.title=status+' · v0.9.67';
     const signature=JSON.stringify(order || null);
     if (signature!==lastOrder) {
       lastOrder=signature;
@@ -604,7 +608,7 @@
  const sub=selected.find(t=>!/^(equipment|supplies|general)$/i.test(t));return sub||selected[0]||candidates.find(t=>categories.test(t))||'';
  }
   function targetNameFromPage(id,root){if(!id)return '';for(const a of root.querySelectorAll('a[href*="XID="]')){try{if(new URL(a.href,location.href).searchParams.get('XID')!==id)continue;const t=a.textContent.trim();if(/^[\w-]{2,30}$/.test(t)&&t!==id)return t;}catch{}}const heading=[...root.querySelectorAll('[class*="defender"] [class*="name"],[class*="opponent"] [class*="name"]')].map(n=>n.textContent.trim()).find(t=>/^[\w-]{2,30}$/.test(t)&&t!==id);return heading||'';}
-  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.66',say:pendingSay};}
+  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.67',say:pendingSay};}
 
   let pendingSay;
   function reportPresence(){if(authenticated && socket?.readyState===1)socket.send(JSON.stringify({type:'presence',...pageInfo()}));}
