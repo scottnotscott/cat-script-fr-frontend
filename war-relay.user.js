@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Feudal World War Relay
 // @namespace    scottnotscott.feudalworld
-// @version      0.9.70
+// @version      0.9.71
 // @match        https://www.torn.com/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
@@ -224,11 +224,11 @@
   function themeIcon(button,tab){if(!modernTheme)return;const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),path=document.createElementNS(ns,'path');svg.setAttribute('class','themeIcon');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');svg.setAttribute('fill','none');svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.8');svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');path.setAttribute('d',tabGlyphs[tab]||tabGlyphs.Overview);svg.append(path);button.prepend(svg);}
   // Chain marshal alarms: local preferences, no extra API requests.
   const alarmSlot='fw.relay.chainAlarm.v1';
-  let alarmPrefs={enabled:false,mode:'sound',volume:70,pattern:'triple',urgent:true},alarmContext=null,alarmNodes=[],alarmSeenAt=0,alarmCycle='',alarmFired=new Set(),alarmGeneration=0;
+  let alarmPrefs={enabled:false,mode:'sound',volume:70,pattern:'triple',urgent:true,threshold:60,tone:'siren',repeat:true},alarmContext=null,alarmNodes=[],alarmSeenAt=0,alarmCycle='',alarmFired=new Set(),alarmGeneration=0;
   let alarmReady=false;
   const alarmChannel=typeof BroadcastChannel==='function'?new BroadcastChannel('fw.relay.chainAlarm.v1'):null;
   if(alarmChannel)alarmChannel.onmessage=e=>{if(e.data?.type==='fired'&&e.data.cycle===alarmCycle)alarmFired.add(e.data.threshold);};
-  void readStored(alarmSlot).then(raw=>{try{const p=JSON.parse(raw);if(p&&typeof p==='object')alarmPrefs={enabled:p.enabled===true,mode:['sound','vibration','both'].includes(p.mode)?p.mode:'sound',volume:Math.max(0,Math.min(100,Number(p.volume)||0)),pattern:['single','triple','long'].includes(p.pattern)?p.pattern:'triple',urgent:p.urgent!==false};}catch{}alarmReady=true;activitySignature='';if(activityDialog&&!activityDialog.hidden)renderActivity();});
+  void readStored(alarmSlot).then(raw=>{try{const p=JSON.parse(raw);if(p&&typeof p==='object')alarmPrefs={enabled:p.enabled===true,mode:['sound','vibration','both'].includes(p.mode)?p.mode:'sound',volume:Math.max(0,Math.min(100,Number(p.volume)||0)),pattern:['single','triple','long'].includes(p.pattern)?p.pattern:'triple',urgent:p.urgent!==false,threshold:Number.isFinite(Number(p.threshold))?Math.max(15,Math.min(180,Math.round(Number(p.threshold)/5)*5)):60,tone:['siren','beep'].includes(p.tone)?p.tone:'siren',repeat:p.repeat!==false};}catch{}alarmReady=true;activitySignature='';if(activityDialog&&!activityDialog.hidden)renderActivity();});
   function stopChainAlarm(){alarmGeneration++;for(const node of alarmNodes){try{node.stop();}catch{}}alarmNodes=[];try{navigator.vibrate?.(0);}catch{}}
   function unlockChainAudio(){try{const Audio=window.AudioContext||window.webkitAudioContext;if(!Audio)return Promise.resolve(false);alarmContext ||= new Audio();return alarmContext.resume().then(()=>alarmContext.state==='running',()=>false);}catch{return Promise.resolve(false);}}
   document.addEventListener('pointerdown',()=>{if(alarmPrefs.enabled&&alarmPrefs.mode!=='vibration'&&alarmContext?.state!=='running')void unlockChainAudio();},{capture:true,passive:true});
@@ -237,7 +237,7 @@
     if(p.mode!=='sound'){try{const patterns={single:[300],triple:[220,130,220,130,220],long:[900,200,600]};vibration=navigator.vibrate?.(patterns[p.pattern])===true;}catch{}}
     if(p.mode!=='vibration'&&p.volume>0){
       const ready=await unlockChainAudio();if(generation!==alarmGeneration)return {sound:false,vibration:false};
-      if(ready){try{const ctx=alarmContext,start=ctx.currentTime+.03;for(let i=0;i<(urgent?5:3);i++){const oscillator=ctx.createOscillator(),gain=ctx.createGain(),t=start+i*.27;oscillator.type='sine';oscillator.frequency.value=urgent?1000:760;gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(p.volume/100*.24,t+.025);gain.gain.exponentialRampToValueAtTime(.0001,t+.19);oscillator.connect(gain);gain.connect(ctx.destination);oscillator.onended=()=>{oscillator.disconnect();gain.disconnect();alarmNodes=alarmNodes.filter(n=>n!==oscillator);};alarmNodes.push(oscillator);oscillator.start(t);oscillator.stop(t+.21);}sound=true;}catch{}}
+      if(ready){try{const ctx=alarmContext,start=ctx.currentTime+.03;for(let i=0;i<(urgent?12:8);i++){const oscillator=ctx.createOscillator(),gain=ctx.createGain(),t=start+i*.27;oscillator.type=p.tone==='siren'?'triangle':'sine';oscillator.frequency.setValueAtTime(p.tone==='siren'?(i%2?1450:850):1100,t);if(p.tone==='siren')oscillator.frequency.linearRampToValueAtTime(i%2?850:1450,t+.19);gain.gain.setValueAtTime(0,t);gain.gain.linearRampToValueAtTime(p.volume/100*.72,t+.025);gain.gain.exponentialRampToValueAtTime(.0001,t+.19);oscillator.connect(gain);gain.connect(ctx.destination);oscillator.onended=()=>{oscillator.disconnect();gain.disconnect();alarmNodes=alarmNodes.filter(n=>n!==oscillator);};alarmNodes.push(oscillator);oscillator.start(t);oscillator.stop(t+.21);}sound=true;}catch{}}
     }
     return {sound,vibration};
   }
@@ -246,28 +246,31 @@
     const assigned=!!me?.name&&['primary','secondary'].some(role=>slots[role]===me.name&&(!ops.watchUntil?.[role]||Number(ops.watchUntil[role])>now));
     return {eligible:alarmReady&&alarmPrefs.enabled&&authenticated&&assigned&&count>0&&end>now&&now-alarmSeenAt<25000,count,end,seconds:Math.ceil((end-now)/1000)};
   }
+  function alarmStage(seconds,p){if(seconds<=0||seconds>p.threshold)return null;if(p.urgent&&seconds<=30&&p.threshold>30)return 30;return p.threshold;}
   async function deliverChainAlarm(cycle,threshold){
-    const slot='fw.relay.alarmFired.'+String(me?.name||'')+'.'+cycle+'.'+threshold;
-    const run=()=>{const state=alarmState(Date.now());if(!state.eligible||alarmCycle!==cycle)return;try{if(localStorage.getItem(slot))return;localStorage.setItem(slot,String(Date.now()));}catch{}alarmChannel?.postMessage({type:'fired',cycle,threshold});void playChainAlarm(threshold===30);};
+    const slot='fw.relay.alarmFired.v2.'+String(me?.name||'');
+    const run=()=>{const state=alarmState(Date.now());if(!state.eligible||alarmCycle!==cycle||alarmStage(state.seconds,alarmPrefs)===null)return;const now=Date.now();try{const old=JSON.parse(localStorage.getItem(slot)||'null'),same=old&&old.count===state.count&&Math.abs(old.end-state.end)<=10000;if(same&&(now-old.at<2500||(old.threshold===threshold&&(!alarmPrefs.repeat||now-old.at<10000))))return;localStorage.setItem(slot,JSON.stringify({count:state.count,end:state.end,threshold,at:now}));}catch{}alarmChannel?.postMessage({type:'fired',cycle,threshold});void playChainAlarm(state.seconds<=30);};
     if(navigator.locks?.request){try{await navigator.locks.request(slot,run);return;}catch{}}
     run();
   }
+  let alarmLastAttempt=0,alarmLastStage=null;
   function tickChainAlarm(){
-    const a=alarmState(Date.now());if(!a.eligible){if(alarmCycle){stopChainAlarm();alarmCycle='';alarmFired.clear();}return;}
+    const a=alarmState(Date.now());if(!a.eligible){if(alarmCycle){stopChainAlarm();alarmCycle='';alarmFired.clear();alarmLastAttempt=0;alarmLastStage=null;}return;}
     // Count plus expiry bucket distinguishes cycles while tolerating small timer jitter.
-    const previous=alarmCycle.split(':');if(!alarmCycle||Number(previous[0])!==a.count||Math.abs(Number(previous[1])-a.end)>10000){stopChainAlarm();alarmCycle=a.count+':'+a.end;alarmFired.clear();}
-    if(a.seconds<=60){const threshold=a.seconds<=30&&alarmPrefs.urgent?30:60;if(alarmFired.has(threshold))return;if(threshold===30)alarmFired.add(60);alarmFired.add(threshold);void deliverChainAlarm(alarmCycle,threshold);}
+    const previous=alarmCycle.split(':');if(!alarmCycle||Number(previous[0])!==a.count||Math.abs(Number(previous[1])-a.end)>10000){stopChainAlarm();alarmCycle=a.count+':'+a.end;alarmFired.clear();alarmLastAttempt=0;alarmLastStage=null;}
+    const threshold=alarmStage(a.seconds,alarmPrefs);if(threshold===null)return;const now=Date.now(),changed=alarmLastStage!==threshold;if(!changed&&(!alarmPrefs.repeat||now-alarmLastAttempt<10000))return;if(!alarmPrefs.repeat&&alarmFired.has(threshold))return;alarmLastStage=threshold;alarmLastAttempt=now;alarmFired.add(threshold);void deliverChainAlarm(alarmCycle,threshold);
   }
   function chainAlarmSettings(body,m){
     if(!me?.name||m?.name!==me.name)return;
-    const box=element('fieldset','chainAlarmSettings'),legend=element('legend','','Chain marshal alarm');box.append(legend,element('small','panelNote','Primary and secondary only · 60 seconds remaining'));
+    const box=element('fieldset','chainAlarmSettings'),legend=element('legend','','Chain marshal alarm');box.append(legend,element('small','panelNote','Primary and secondary only'));
     const controls=element('div','');box.append(controls);const status=element('small','panelNote','');box.append(status);
     const save=()=>{void writeStored(alarmSlot,JSON.stringify(alarmPrefs));if(!alarmPrefs.enabled)stopChainAlarm();else if(alarmPrefs.mode!=='vibration')void unlockChainAudio();};
     const check=(label,key)=>{const row=element('label','alarmCheck'),input=element('input','');input.type='checkbox';input.checked=alarmPrefs[key];input.onchange=()=>{alarmPrefs[key]=input.checked;save();};row.append(input,element('span','',label));controls.append(row);};
     const select=(label,key,opts)=>{const row=element('label','alarmField'),input=element('select','');for(const [value,name] of opts){const o=element('option','',name);o.value=value;input.append(o);}input.value=alarmPrefs[key];input.onchange=()=>{alarmPrefs[key]=input.value;save();};row.append(element('span','',label),input);controls.append(row);return input;};
     check('Enable chain alarm','enabled');const mode=select('Alarm type','mode',[['sound','Sound'],['vibration','Vibration'],['both','Sound + vibration']]);
     const volume=element('label','alarmField'),range=element('input',''),value=element('span','','Volume · '+alarmPrefs.volume+'%');range.type='range';range.min='0';range.max='100';range.step='5';range.value=String(alarmPrefs.volume);range.oninput=()=>{alarmPrefs.volume=Number(range.value);value.textContent='Volume · '+range.value+'%';};range.onchange=save;volume.append(value,range);controls.append(volume);
-    select('Vibration pattern','pattern',[['single','Single pulse'],['triple','Three pulses'],['long','Extended vibration']]);check('Urgent alarm at 30 seconds','urgent');
+    const trigger=element('label','alarmField'),slider=element('input',''),triggerLabel=element('span','','Trigger · '+alarmPrefs.threshold+'s remaining');slider.type='range';slider.min='15';slider.max='180';slider.step='5';slider.value=String(alarmPrefs.threshold);slider.oninput=()=>{alarmPrefs.threshold=Number(slider.value);triggerLabel.textContent='Trigger · '+slider.value+'s remaining';};slider.onchange=save;trigger.append(triggerLabel,slider);controls.append(trigger);select('Sound pattern','tone',[['siren','Alternating siren'],['beep','Strong beeps']]);check('Repeat every 10 seconds','repeat');
+    select('Vibration pattern','pattern',[['single','Single pulse'],['triple','Three pulses'],['long','Extended vibration']]);check('Urgent alarm at 30 seconds (if trigger is earlier)','urgent');
     const test=element('button','','Test alarm');test.type='button';test.onclick=async()=>{status.textContent='Testing…';const result=await playChainAlarm(false,true);status.textContent=result.sound||result.vibration?'Test: '+[result.sound?'sound played':'',result.vibration?'vibration requested':''].filter(Boolean).join(' + '):'No supported output. Check device audio, permissions and volume.';};controls.append(test);
     box.addEventListener('pointerdown',()=>{box.dataset.editing='1';});box.addEventListener('focusin',()=>{box.dataset.editing='1';});box.addEventListener('focusout',()=>{setTimeout(()=>{if(!box.matches(':focus-within'))delete box.dataset.editing;},0);});
     box.append(element('small','panelNote',typeof navigator.vibrate==='function'?'Vibration strength is device controlled.':'Vibration unavailable in this browser. Use sound.'));body.append(box);
@@ -560,10 +563,10 @@
     if (!title || !flowRoot) return;
     if(connectionNote){connectionNote.textContent=status;connectionNote.hidden=signedIn&&status==='Connected';}
     if(loginForm)loginForm.hidden=signedIn||!!key;
-    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.70';
+    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.71';
     balanceLabel.hidden=!me||!ownBalance;
     balanceLabel.textContent=ownBalance?balanceText(ownBalance):'';
-    title.title=status+' · v0.9.70';
+    title.title=status+' · v0.9.71';
     const signature=JSON.stringify(order || null);
     if (signature!==lastOrder) {
       lastOrder=signature;
@@ -668,7 +671,7 @@
  const sub=selected.find(t=>!/^(equipment|supplies|general)$/i.test(t));return sub||selected[0]||candidates.find(t=>categories.test(t))||'';
  }
   function targetNameFromPage(id,root){if(!id)return '';for(const a of root.querySelectorAll('a[href*="XID="]')){try{if(new URL(a.href,location.href).searchParams.get('XID')!==id)continue;const t=a.textContent.trim();if(/^[\w-]{2,30}$/.test(t)&&t!==id)return t;}catch{}}const heading=[...root.querySelectorAll('[class*="defender"] [class*="name"],[class*="opponent"] [class*="name"]')].map(n=>n.textContent.trim()).find(t=>/^[\w-]{2,30}$/.test(t)&&t!==id);return heading||'';}
-  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.70',say:pendingSay};}
+  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.71',say:pendingSay};}
 
   let pendingSay;
   function reportPresence(){if(authenticated && socket?.readyState===1)socket.send(JSON.stringify({type:'presence',...pageInfo()}));}
