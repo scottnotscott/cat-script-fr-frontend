@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Feudal World War Relay
 // @namespace    scottnotscott.feudalworld
-// @version      0.9.68
+// @version      0.9.69
 // @match        https://www.torn.com/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
@@ -149,7 +149,7 @@
     flash.hidden=false;flash.classList.remove('anchored');flash.style.removeProperty('top');flashTimer=setTimeout(dismissFlash,10000);
   }
   function isWarView(){const q=new URLSearchParams(location.search);const h=location.hash;return location.pathname==='/factions.php'&&q.get('step')!=='rankreport'&&q.get('step')!=='profile'&&(!q.get('type')||q.get('type')==='1')&&!h.includes('tab=')&&!/^#\/war\/\d+$/.test(h)&&(!h||h==='#/'||h.startsWith('#/war'));}
-  function roomView(){return true;}
+  function roomView(){return currentPage()!=='Attack';}
   function presenceDot(state){const d=element('span','presenceDot '+(state||'offline'),'●');d.title=state||'offline';d.setAttribute('aria-label',state||'offline');return d;}
   let armouryQuery={kind:'used',xanax:false,page:1},rankBadges={},rankBadgeDetails={},leaderboardQuery={metric:'strength',period:'month'},leaderboardData=null,leaderboardMode=false;
   async function loadActivity(preferences){
@@ -510,10 +510,10 @@
     if (!title || !flowRoot) return;
     if(connectionNote){connectionNote.textContent=status;connectionNote.hidden=signedIn&&status==='Connected';}
     if(loginForm)loginForm.hidden=signedIn||!!key;
-    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.68';
+    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.69';
     balanceLabel.hidden=!me||!ownBalance;
     balanceLabel.textContent=ownBalance?balanceText(ownBalance):'';
-    title.title=status+' · v0.9.68';
+    title.title=status+' · v0.9.69';
     const signature=JSON.stringify(order || null);
     if (signature!==lastOrder) {
       lastOrder=signature;
@@ -618,7 +618,7 @@
  const sub=selected.find(t=>!/^(equipment|supplies|general)$/i.test(t));return sub||selected[0]||candidates.find(t=>categories.test(t))||'';
  }
   function targetNameFromPage(id,root){if(!id)return '';for(const a of root.querySelectorAll('a[href*="XID="]')){try{if(new URL(a.href,location.href).searchParams.get('XID')!==id)continue;const t=a.textContent.trim();if(/^[\w-]{2,30}$/.test(t)&&t!==id)return t;}catch{}}const heading=[...root.querySelectorAll('[class*="defender"] [class*="name"],[class*="opponent"] [class*="name"]')].map(n=>n.textContent.trim()).find(t=>/^[\w-]{2,30}$/.test(t)&&t!==id);return heading||'';}
-  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.68',say:pendingSay};}
+  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.69',say:pendingSay};}
 
   let pendingSay;
   function reportPresence(){if(authenticated && socket?.readyState===1)socket.send(JSON.stringify({type:'presence',...pageInfo()}));}
@@ -966,6 +966,7 @@
   }
   function placePersonal(){
     if(!personalHeader||!logoOverlayHost)return;
+    if(!roomView()){detachLogoOrder();return;}
     if(!order?.text||order.coverLogo===false){detachLogoOrder();return;}
     // Anchor to the actual header element, not viewport coordinates. Native
     // scrolling, sticky headers and WebView clipping now move both together.
@@ -995,7 +996,7 @@
   let flowHost, roomHost, newsControl, watcherNode, flowRoot;
   function safeContent(){const candidates=document.querySelectorAll('#mainContainer > .content-wrapper[role="main"],#mainContainer > .content-wrapper,.content-wrapper[role="main"],main[role="main"],main');for(const n of candidates){if(n.id==='mainContainer'||n.closest('#sidebarroot')||n.querySelector('#sidebarroot,#mainContainer')||n===document.body)continue;return n;}return null;}
   function desktopLayout(){return !pdaAvailable()&&innerWidth>=760;}
-  function mountRoom(){const main=safeContent();if(!main||!roomHost)return false;
+  function mountRoom(){if(!roomView())return false;const main=safeContent();if(!main||!roomHost)return false;
     if(location.pathname==='/factions.php'){
       // Keep both injected hosts outside the native faction application's
       // positioned descendants, in the same normal-flow content column.
@@ -1005,9 +1006,34 @@
       }
     }else if(roomHost.parentElement!==main){const heading=main.querySelector(':scope > .content-title');if(heading)heading.after(roomHost);else main.prepend(roomHost);}
     return true;}
+  let attackWarningHost,attackWarningText;
+  const bonusMilestones=[10,25,50,100,250,500,1000,2500,5000,10000,25000,50000,100000];
+  function attackWarning(ops,order,id,now){
+    const count=Number(ops.chain?.count)||0,active=count>0&&Number(ops.chain?.endsAt)>now;
+    const next=active?bonusMilestones.find(n=>n>count):undefined,remaining=next===undefined?Infinity:next-count;
+    const inside=/\bINSIDE(?: HITS)? ONLY\b/i.test(order?.text||'')||(ops.instructions||[]).some(x=>/\bINSIDE(?: HITS)? ONLY\b/i.test(x));
+    const known=!!ops.enemyRosterFresh&&!!id,enemy=known&&(ops.enemyIds||[]).some(x=>String(x)===String(id));
+    if(ops.warActive){
+      if(remaining<=5&&!enemy)return {text:remaining===1?'BONUS #'+next+' NEXT · Enemy faction only':'Bonus #'+next+' in '+remaining+' hits · Save bonus for enemy',urgent:remaining===1};
+      if(inside&&known&&!enemy)return {text:'INSIDE ONLY · Outside target',urgent:true};
+    }else if(remaining<=5)return {text:remaining===1?'CHAIN BONUS #'+next+' NEXT':'Chain bonus #'+next+' in '+remaining+' hits',urgent:remaining===1};
+    return null;
+  }
+  function updateAttackWarning(){
+    const id=new URLSearchParams(location.search).get('user2ID'),warning=attackWarning(ops,order,id,Date.now());
+    if(!warning){if(attackWarningHost)attackWarningHost.hidden=true;return;}
+    if(!attackWarningHost){attackWarningHost=document.createElement('div');attackWarningHost.id='fw-attack-warning';attackWarningHost.style.cssText='position:fixed;top:max(4px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);z-index:2147483646;max-width:calc(100vw - 24px);width:max-content;pointer-events:none;margin:0;padding:0';const root=attackWarningHost.attachShadow({mode:'closed'});const css=element('style','');css.textContent='.warning{font:600 11px/1.3 Arial,sans-serif;background:#563b14;color:#ffe4a3;border:1px solid #d5a34e;border-radius:4px;padding:4px 8px;text-align:center;box-shadow:0 1px 5px #0006}.warning.urgent{background:#66292c;color:#fff;border-color:#ef7777}';attackWarningText=element('div','warning');attackWarningText.setAttribute('role','status');root.append(css,attackWarningText);document.documentElement.append(attackWarningHost);}
+    attackWarningHost.hidden=false;attackWarningText.classList.toggle('urgent',warning.urgent);if(attackWarningText.textContent!==warning.text)attackWarningText.textContent=warning.text;
+  }
   function positionFlow(){
     if(!flowHost||!roomHost)return;
     const war=isWarView(), showRoom=roomView();
+    if(!showRoom){
+      roomHost.hidden=true;roomHost.style.setProperty('display','none','important');flowHost.hidden=true;flowHost.style.setProperty('display','none','important');detachLogoOrder();
+      for(const d of [activityDialog,takeoverDialog,orderHistoryBox])if(d)d.hidden=true;
+      updateAttackWarning();return;
+    }
+    roomHost.style.removeProperty('display');if(attackWarningHost)attackWarningHost.hidden=true;
     roomHost.hidden=!showRoom;
     owner.hidden=!order||(!order.allPages&&location.pathname!=='/factions.php'&&order.allPages===false);
     panel.hidden=!showRoom;
@@ -1079,7 +1105,7 @@
     positionFight();positionFlow();
     if(roomTabs){let selected=roomTabs.querySelector('.selected')?.dataset.tab;if((selected==='Orders'&&!(me?.canOrder??me?.leader))||(selected==='Watch'&&(!me?.leader||!ops.warActive))){roomTabs.querySelector('[data-tab="Online"]')?.click();return;}assignments.hidden=!me?.leader||selected!=='Orders';opsBox.hidden=selected!=='Energy';leaders.hidden=!(me?.canOrder??me?.leader)||selected!=='Orders';for(const label of ['Orders','Watch']){const b=roomTabs.querySelector('[data-tab="'+label+'"]');if(b)b.hidden=label==='Orders'?!(me?.canOrder??me?.leader):!me?.leader||!ops.warActive;}}
     watchSection.hidden=!me?.leader || !ops.warActive || (roomTabs && roomTabs.querySelector('.selected')?.dataset.tab!=='Watch');
-    if(guard){const id=new URLSearchParams(location.search).get('user2ID');const inside=order?.text?.toUpperCase()==='INSIDE HITS ONLY'||(ops.instructions||[]).some(x=>x.startsWith('INSIDE HITS ONLY'));guard.hidden=!(currentPage()==='Attack' && inside && ops.warActive && ops.enemyRosterFresh && id && !(ops.enemyIds||[]).includes(id));}
+    if(guard)guard.hidden=true;
     positionFlow();
     if(!panel.open)return;
     if(me?.leader){
