@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Feudal World War Relay
 // @namespace    scottnotscott.feudalworld
-// @version      0.9.78
+// @version      0.9.79
 // @match        https://www.torn.com/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
@@ -580,10 +580,10 @@
     if (!title || !flowRoot) return;
     if(connectionNote){connectionNote.textContent=status;connectionNote.hidden=signedIn&&status==='Connected';}
     if(loginForm)loginForm.hidden=signedIn||!!key;
-    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.78';
+    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.79';
     balanceLabel.hidden=!me||!ownBalance;
     balanceLabel.textContent=ownBalance?balanceText(ownBalance):'';
-    title.title=status+' · v0.9.78';
+    title.title=status+' · v0.9.79';
     const signature=JSON.stringify(order || null);
     if (signature!==lastOrder) {
       lastOrder=signature;
@@ -688,7 +688,7 @@
  const sub=selected.find(t=>!/^(equipment|supplies|general)$/i.test(t));return sub||selected[0]||candidates.find(t=>categories.test(t))||'';
  }
   function targetNameFromPage(id,root){if(!id)return '';for(const a of root.querySelectorAll('a[href*="XID="]')){try{if(new URL(a.href,location.href).searchParams.get('XID')!==id)continue;const t=a.textContent.trim();if(/^[\w-]{2,30}$/.test(t)&&t!==id)return t;}catch{}}const heading=[...root.querySelectorAll('[class*="defender"] [class*="name"],[class*="opponent"] [class*="name"]')].map(n=>n.textContent.trim()).find(t=>/^[\w-]{2,30}$/.test(t)&&t!==id);return heading||'';}
-  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.78',say:pendingSay};}
+  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.79',say:pendingSay};}
 
   let pendingSay;
   function reportPresence(){if(authenticated && socket?.readyState===1)socket.send(JSON.stringify({type:'presence',...pageInfo()}));}
@@ -760,11 +760,26 @@
     render();
     retry = setTimeout(syncNative, delay);
   }
-  window.addEventListener('pagehide',()=>{
+  function parkPdaRelay() {
+    if (authenticated) reportPresence();
+    else if (sessionToken) void postNative(endpoint('/ranked-war/park'),'Bearer '+sessionToken,{}).catch(()=>{});
+  }
+  document.addEventListener('visibilitychange',()=>{
+    if (!pdaAvailable() || relayPageLeaving) return;
+    if (document.hidden) parkPdaRelay();
+    else if (authenticated) reportPresence();
+    else {
+      clearTimeout(retry);
+      void syncNative();
+    }
+  });
+  window.addEventListener('pagehide',event=>{
     relayPageLeaving=true;
     clearTimeout(retry);
+    const parked=pdaAvailable() && (event.persisted || document.hidden);
+    if (parked) parkPdaRelay();
     if (authenticated && socket?.readyState===1) socket.close(1000);
-    else if (sessionToken) void postNative(endpoint('/ranked-war/leave'),'Bearer '+sessionToken,{}).catch(()=>{});
+    else if (sessionToken && !parked) void postNative(endpoint('/ranked-war/leave'),'Bearer '+sessionToken,{}).catch(()=>{});
   });
   window.addEventListener('pageshow',event=>{
     if (!event.persisted || !relayPageLeaving) return;
@@ -1012,7 +1027,8 @@
   let warFastAt=0, warPollBusy=false, warGeneration=0;
   const warPhone=matchMedia('(max-width:580px)');
   let warColumnPrefsSaved=false;
-  let showWarAllies=false, showWarHonors=false, rallyDialog, rallySelection, warResize, warSizedList;
+  let showWarAllies=false, showWarHonors=false, groupWarStatuses=true, rallyDialog, rallySelection, warResize, warSizedList;
+  const hospitalTimers=new Map();
 
   function applyWarState(data) {
     if (!data || !Object.hasOwn(data,'rankedWar')) return;
@@ -1055,6 +1071,7 @@
       const view=JSON.parse(localStorage.getItem('fw.relay.warView') || '{}');
       showWarAllies=view.allies===true;
       showWarHonors=view.honors===true;
+      groupWarStatuses=view.groupStatus!==false;
     } catch {}
     if (!saved && warPhone.matches) hiddenWarColumns=new Set(['level','score','activity']);
   }
@@ -1138,14 +1155,15 @@
     }
     for (const [label,checked,change] of [
       ['Show our roster',showWarAllies,value=>{showWarAllies=value;}],
-      ['Show honor bars',showWarHonors,value=>{showWarHonors=value;}]
+      ['Show honor bars',showWarHonors,value=>{showWarHonors=value;}],
+      ['Group by status',groupWarStatuses,value=>{groupWarStatuses=value;}]
     ]) {
       const item=element('label',''), input=element('input','');
       input.type='checkbox';
       input.checked=checked;
       input.onchange=()=>{
         change(input.checked);
-        try { localStorage.setItem('fw.relay.warView',JSON.stringify({allies:showWarAllies,honors:showWarHonors})); } catch {}
+        try { localStorage.setItem('fw.relay.warView',JSON.stringify({allies:showWarAllies,honors:showWarHonors,groupStatus:groupWarStatuses})); } catch {}
         scheduleWarRender();
       };
       item.append(input,document.createTextNode(label));
@@ -1161,6 +1179,67 @@
     return toolbar;
   }
 
+  function warStatus(row) {
+    const cell=row.querySelector(':scope > .status');
+    const text=Array.from(cell?.childNodes || []).filter(node=>!node.classList?.contains('fw-war-hospital'))
+      .map(node=>node.textContent).join(' ').trim();
+    const state=(cell?.className+' '+text).toLowerCase();
+    if (/\bhospital\b/.test(state)) return {cell,group:1};
+    if (/\btravell?ing\b/.test(state)) return {cell,group:2};
+    if (/\babroad\b/.test(state)) return {cell,group:3};
+    return {cell,group:0};
+  }
+
+  function tickWarHospital() {
+    if (document.hidden) return;
+    for (const [cell,{timer,until}] of hospitalTimers) {
+      const seconds=Math.ceil((until-Date.now())/1000);
+      if (seconds<=0 || !cell.isConnected) {
+        timer.remove();
+        cell.removeAttribute('data-fw-war-timed');
+        hospitalTimers.delete(cell);
+        continue;
+      }
+      const hours=Math.floor(seconds/3600), minutes=Math.floor(seconds%3600/60), secs=seconds%60;
+      const label=hours ? hours+'h '+minutes+'m' : minutes ? minutes+'m '+secs+'s' : secs+'s';
+      if (timer.textContent!==label) {
+        timer.textContent=label;
+        timer.title='Hospital · '+label+' remaining';
+      }
+    }
+  }
+
+  function syncWarHospital(war,rows) {
+    const live=new Set();
+    for (const [row,{id}] of rows) {
+      const {cell,group}=warStatus(row);
+      const value=String(groupWarStatuses ? group : 0);
+      if (row.dataset.fwWarOrder!==value) row.dataset.fwWarOrder=value;
+      if (!cell || group!==1) continue;
+      const local=Number(row.dataset.until || cell.dataset.until);
+      const nativeUntil=local>1e12 ? local : local*1000;
+      const until=nativeUntil>Date.now() ? nativeUntil : Number(war?.hospital?.[id])*1000;
+      if (!(until>Date.now())) continue;
+      live.add(cell);
+      let entry=hospitalTimers.get(cell);
+      if (!entry || entry.timer.parentElement!==cell) {
+        const timer=element('span','fw-war-hospital');
+        cell.append(timer);
+        cell.setAttribute('data-fw-war-timed','');
+        entry={timer,until};
+        hospitalTimers.set(cell,entry);
+      }
+      entry.until=until;
+    }
+    for (const [cell,{timer}] of hospitalTimers) {
+      if (live.has(cell)) continue;
+      timer.remove();
+      cell.removeAttribute('data-fw-war-timed');
+      hospitalTimers.delete(cell);
+    }
+    tickWarHospital();
+  }
+
   function renderRankedWar() {
     const onPage=onRankedWarPage();
     const war=onPage && (authenticated || sessionToken) && Date.now()-warSnapshotAt<12000 ? rankedWar : null;
@@ -1168,11 +1247,19 @@
       || Array.from(document.querySelectorAll('.members-list')).find(node=>node.querySelector('.enemy > .attack')));
     const rows=list ? collectWarOpponents(list,war && new Set(war.targets)) : new Map();
     const attackCells=new Set(Array.from(rows.values(),row=>row.cell));
+    for (const node of document.querySelectorAll('[data-fw-war-group]')) {
+      if (node!==list || !groupWarStatuses) node.removeAttribute('data-fw-war-group');
+    }
+    if (list && groupWarStatuses) list.toggleAttribute('data-fw-war-group',true);
+    syncWarHospital(war,rows);
     for (const controls of document.querySelectorAll('.fw-war-controls')) {
       if (!attackCells.has(controls.parentElement)) controls.remove();
     }
     for (const row of document.querySelectorAll('[data-fw-war-row]')) {
-      if (!rows.has(row)) row.removeAttribute('data-fw-war-row');
+      if (!rows.has(row)) {
+        row.removeAttribute('data-fw-war-row');
+        row.removeAttribute('data-fw-war-order');
+      }
     }
 
     const hidden=new Set(), layout=new Set();
@@ -1410,8 +1497,9 @@
     warStyle.textContent=`
       .fw-war-controls{display:grid;grid-template-columns:62px 51px;align-items:center;gap:3px;flex:0 0 auto;min-width:0;line-height:1.15}
       .fw-war-controls button,.fw-war-claimed{text-align:center}
-      .fw-war-controls .fw-war-mine{color:#d9ffea;background:#165b47;border-color:#75d7ac}
-      .fw-war-claimed{background:#34434d;color:#e0edf7;border:1px solid #73818d;border-radius:4px;padding:3px}
+      .fw-war-controls .fw-war-mine{color:#f0fff7;background:#156748;border-color:#8df2b8}
+      .fw-war-claimed{background:#49276e;color:#f5e9ff;border:1px solid #bd91f6;border-radius:4px;padding:3px}
+      .fw-war-claimed .fw-war-fighting{color:#ffdf8f}
       .fw-war-call-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       .fw-war-fighting{display:block;color:#ffd486;font-size:9px;white-space:nowrap}
       .fw-war-rally{white-space:nowrap}
@@ -1468,7 +1556,19 @@
       [data-fw-war-grid]>:is(.level,.ffscouter-cell,.points,.score,.status){text-align:center;overflow:hidden;text-overflow:ellipsis}
       [data-fw-war-grid]>.member{overflow:hidden}
       [data-fw-war-grid]>.attack{display:flex!important;align-items:center;justify-content:flex-start;gap:5px;padding:3px 5px!important}
-      [data-fw-war-grid]>.attack>:not(.fw-war-controls){flex:0 0 auto}
+      [data-fw-war-grid]>.attack>:not(.fw-war-controls){flex:0 0 auto;order:-1}
+      [data-fw-war-group]{display:flex!important;flex-direction:column}
+      [data-fw-war-group]>[data-fw-war-order="1"]{order:1}
+      [data-fw-war-group]>[data-fw-war-order="2"]{order:2}
+      [data-fw-war-group]>[data-fw-war-order="3"]{order:3}
+      [data-fw-war-row]>.status[data-fw-war-timed]{font-size:0!important}
+      [data-fw-war-timed]>:not(.fw-war-hospital){display:none!important}
+      .fw-war-hospital{font:650 11px/1.1 system-ui,sans-serif;color:#ffaeaa;white-space:nowrap;font-variant-numeric:tabular-nums}
+      [data-fw-war-compact] .fw-war-hospital{font-size:9px}
+      [data-fw-war-compact][data-fw-war-grid]>:is(.points,.score){font:600 9px/1.15 system-ui,sans-serif;padding-inline:1px!important;font-variant-numeric:tabular-nums}
+      @media(max-width:580px){
+        [data-fw-war-view] .enemy-faction .members-list{padding-bottom:calc(46px + env(safe-area-inset-bottom,0px))}
+      }
       [data-fw-war-grid]{width:100%!important}
       [data-fw-war-grid].white-grad>.attack::after{content:' / Call / Rally';white-space:pre}
       [data-fw-war-compact][data-fw-war-grid]>.attack{gap:2px;padding:1px 2px!important;min-width:0}
@@ -1481,7 +1581,7 @@
       [data-fw-war-compact] .fw-war-attacking{display:flex;align-items:center;justify-content:center;gap:1px}
       [data-fw-war-compact] .fw-war-fighting{display:inline;font-size:0}
       [data-fw-war-compact] .fw-war-fighting::after{content:'⚔';font-size:9px}
-      [data-fw-war-compact][data-fw-war-grid]>.status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      [data-fw-war-compact][data-fw-war-grid]>.status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:10px;padding-inline:2px!important}
       .fw-war-width-note{opacity:.8}
     `;
     document.head.append(warStyle);
@@ -1500,6 +1600,7 @@
       scheduleWarRender();
     });
     setInterval(pollRankedWar,900);
+    setInterval(tickWarHospital,1000);
     window.addEventListener('storage',event=>{
       if (event.key===warColumnSlot) { readWarColumns(event.newValue || '[]'); warToolbar?.remove(); warToolbar=null; scheduleWarRender(); }
     });
