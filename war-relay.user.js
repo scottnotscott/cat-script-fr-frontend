@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Feudal World War Relay
 // @namespace    scottnotscott.feudalworld
-// @version      0.9.77
+// @version      0.9.78
 // @match        https://www.torn.com/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
@@ -580,10 +580,10 @@
     if (!title || !flowRoot) return;
     if(connectionNote){connectionNote.textContent=status;connectionNote.hidden=signedIn&&status==='Connected';}
     if(loginForm)loginForm.hidden=signedIn||!!key;
-    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.77';
+    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.78';
     balanceLabel.hidden=!me||!ownBalance;
     balanceLabel.textContent=ownBalance?balanceText(ownBalance):'';
-    title.title=status+' · v0.9.77';
+    title.title=status+' · v0.9.78';
     const signature=JSON.stringify(order || null);
     if (signature!==lastOrder) {
       lastOrder=signature;
@@ -688,7 +688,7 @@
  const sub=selected.find(t=>!/^(equipment|supplies|general)$/i.test(t));return sub||selected[0]||candidates.find(t=>categories.test(t))||'';
  }
   function targetNameFromPage(id,root){if(!id)return '';for(const a of root.querySelectorAll('a[href*="XID="]')){try{if(new URL(a.href,location.href).searchParams.get('XID')!==id)continue;const t=a.textContent.trim();if(/^[\w-]{2,30}$/.test(t)&&t!==id)return t;}catch{}}const heading=[...root.querySelectorAll('[class*="defender"] [class*="name"],[class*="opponent"] [class*="name"]')].map(n=>n.textContent.trim()).find(t=>/^[\w-]{2,30}$/.test(t)&&t!==id);return heading||'';}
-  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.77',say:pendingSay};}
+  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.78',say:pendingSay};}
 
   let pendingSay;
   function reportPresence(){if(authenticated && socket?.readyState===1)socket.send(JSON.stringify({type:'presence',...pageInfo()}));}
@@ -1151,7 +1151,9 @@
       item.append(input,document.createTextNode(label));
       options.append(item);
     }
-    columns.append(options);
+    const widthNote=element('small','fw-war-width-note');
+    widthNote.hidden=true;
+    columns.append(options,widthNote);
     warNote=element('span','');
     warNote.setAttribute('role','status');
     warAvailability=element('span','fw-war-availability');
@@ -1173,24 +1175,12 @@
       if (!rows.has(row)) row.removeAttribute('data-fw-war-row');
     }
 
-    const hidden=new Set(), layout=new Set(), shells=new Set();
+    const hidden=new Set(), layout=new Set();
     if (warResize && warSizedList!==list) {
       warResize.disconnect();
       warSizedList=list;
       if (list) warResize.observe(list);
     }
-    if (rows.size) {
-      const scope=list.closest('.faction-war');
-      for (let node=scope; node && !node.matches('#faction-main,#factions,.content-wrapper,#mainContainer,body'); node=node.parentElement) {
-        node.toggleAttribute('data-fw-war-shell',true);
-        shells.add(node);
-      }
-    }
-    for (const node of document.querySelectorAll('[data-fw-war-shell]')) {
-      if (!shells.has(node)) node.removeAttribute('data-fw-war-shell');
-    }
-    const container=document.getElementById('mainContainer');
-    container?.toggleAttribute('data-fw-war-wide',!!rows.size);
     for (const scope of document.querySelectorAll('[data-fw-war-view]')) {
       if (!list || scope!==list.closest('.faction-war')) {
         scope.removeAttribute('data-fw-war-view');
@@ -1219,33 +1209,43 @@
         if (!row.hasAttribute('data-fw-war-row')) row.setAttribute('data-fw-war-row','');
         renderWarControls(cell,ready ? war.id : null,id,name,ready ? entries.get(id) : null);
       }
+      const effectiveHidden=new Set(hiddenWarColumns);
       if (header?.querySelector(':scope > .attack')) {
         const width=list.getBoundingClientRect().width;
         const narrow=warPhone.matches || (width>0 && width<600);
         const columns=[
           ['.member,.members','minmax(0,1fr)'],
-          [warColumnSelectors.level,narrow?'30px':'72px','level'],
-          ['.ffscouter-header,.ffscouter-cell',narrow?'41px':'84px'],
-          [warColumnSelectors.score,narrow?'36px':'84px','score'],
-          [warColumnSelectors.status,narrow?'55px':'110px','status'],
-          ['.attack',narrow?'122px':'clamp(210px, 29%, 340px)'],
-          [warColumnSelectors.activity,narrow?'29px':'66px','activity']
+          [warColumnSelectors.level,narrow?'27px':'62px','level'],
+          ['.ffscouter-header,.ffscouter-cell',narrow?'40px':'69px'],
+          [warColumnSelectors.score,narrow?'32px':'67px','score'],
+          [warColumnSelectors.status,narrow?'49px':'92px','status'],
+          ['.attack',narrow?'106px':'174px'],
+          [warColumnSelectors.activity,narrow?'26px':'64px','activity']
         ];
         const sample=rows.keys().next().value;
         const widthByCell=cell=>columns.find(([selector])=>cell.matches(selector));
-        const visible=Array.from(header.children).filter(cell=>widthByCell(cell)
-          && !hiddenWarColumns.has(widthByCell(cell)[2])
-          && Array.from(sample.children).some(item=>item.matches(widthByCell(cell)[0])));
-        const needed=visible.reduce((sum,cell)=>sum+(parseInt(widthByCell(cell)[1],10)||100),0);
-        const stacked=narrow && width>0 && needed>width;
-        const visibleStats=stacked ? visible.filter(cell=>!cell.matches('.attack')) : visible;
+        const present=Array.from(header.children, widthByCell).filter(column=>column
+          && Array.from(sample.children).some(cell=>cell.matches(column[0])));
+        let reserved=present.reduce((total,[,track,key])=>total+
+          (effectiveHidden.has(key)?0:(parseInt(track,10)||90)),0);
+        if (narrow && width>0) {
+          // Keep the name, estimate and three actions visible when extra columns are selected.
+          for (const key of ['activity','level','score','status']) {
+            if (reserved<=width) break;
+            const column=present.find(item=>item[2]===key);
+            if (!column || effectiveHidden.has(key)) continue;
+            effectiveHidden.add(key);
+            reserved-=parseInt(column[1],10);
+          }
+        }
+        const visible=present.filter(([, , key])=>!effectiveHidden.has(key));
         for (const line of [header,...rows.keys()]) {
           const lineCells=Array.from(line.children);
-          const ordered=visibleStats.map(cell=>lineCells.find(item=>item.matches(widthByCell(cell)[0])));
+          const ordered=visible.map(([selector])=>lineCells.find(cell=>cell.matches(selector)));
           if (ordered.some(cell=>!cell)) continue;
           layout.add(line);
-          const template=visibleStats.map(cell=>widthByCell(cell)[1]).join(' ');
-          line.toggleAttribute('data-fw-war-stacked',stacked);
+          const template=visible.map(([,track])=>track).join(' ');
+          line.toggleAttribute('data-fw-war-compact',narrow);
           if (line.style.getPropertyValue('--fw-war-grid')!==template) line.style.setProperty('--fw-war-grid',template);
           line.setAttribute('data-fw-war-grid','');
           ordered.forEach((cell,index)=>{
@@ -1254,7 +1254,12 @@
           });
         }
       }
-      for (const column of hiddenWarColumns) {
+      const reduced=[...effectiveHidden].filter(key=>!hiddenWarColumns.has(key));
+      const hint=warToolbar.querySelector('.fw-war-width-note');
+      const text=reduced.length?'Hidden at this width: '+reduced.map(key=>optionalWarColumns.get(key)).join(', '):'';
+      if (hint.textContent!==text) hint.textContent=text;
+      hint.hidden=!reduced.length;
+      for (const column of effectiveHidden) {
         const selector=warColumnSelectors[column];
         const heading=Array.from(header?.children || []).find(cell=>cell.matches(selector));
         if (heading) hidden.add(heading);
@@ -1271,7 +1276,7 @@
     for (const line of document.querySelectorAll('[data-fw-war-grid]')) {
       if (layout.has(line)) continue;
       line.removeAttribute('data-fw-war-grid');
-      line.removeAttribute('data-fw-war-stacked');
+      line.removeAttribute('data-fw-war-compact');
       line.style.removeProperty('--fw-war-grid');
       for (const cell of line.children) cell.style.removeProperty('--fw-war-column');
     }
@@ -1319,7 +1324,7 @@
       call=button('Call','call');
       if (ready.length) call.disabled=true;
     }
-    const rally=button(ready.length?ready.length+' ready':'Rally','rally',
+    const rally=button(ready.length?'Rally '+ready.length:'Rally','rally',
       ready.length?'Rallying: '+ready.join(', '):'Rally for '+name);
     if (ready.length) {
       rally.classList.add('fw-war-rally');
@@ -1403,7 +1408,7 @@
     if (location.pathname!=='/factions.php') return;
     const warStyle=element('style','');
     warStyle.textContent=`
-      .fw-war-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:4px;flex:1;min-width:0;line-height:1.15}
+      .fw-war-controls{display:grid;grid-template-columns:62px 51px;align-items:center;gap:3px;flex:0 0 auto;min-width:0;line-height:1.15}
       .fw-war-controls button,.fw-war-claimed{text-align:center}
       .fw-war-controls .fw-war-mine{color:#d9ffea;background:#165b47;border-color:#75d7ac}
       .fw-war-claimed{background:#34434d;color:#e0edf7;border:1px solid #73818d;border-radius:4px;padding:3px}
@@ -1433,13 +1438,6 @@
       [data-fw-war-solo]>.enemy-faction{display:block!important;float:none!important;width:100%!important;max-width:none!important}
       [data-fw-war-solo]>.your-faction,[data-fw-war-solo]>.faction-names>.your{display:none!important}
       [data-fw-war-solo]>.faction-names>.enemy{width:100%!important;max-width:none!important;float:none!important}
-      @media(min-width:850px){
-        #mainContainer[data-fw-war-wide]{width:calc(100% - 32px)!important;max-width:none!important}
-        #mainContainer[data-fw-war-wide] .content-wrapper{width:auto!important;max-width:none!important;min-width:0;flex:1}
-        #mainContainer[data-fw-war-wide] [data-fw-war-shell],
-        #mainContainer[data-fw-war-wide] [data-fw-war-view] .members-cont,
-        #mainContainer[data-fw-war-wide] [data-fw-war-view] .members-list{width:100%!important;max-width:none!important;min-width:0!important;box-sizing:border-box}
-      }
       .fw-war-controls button,.fw-war-controls b{box-sizing:border-box;max-width:100%;overflow-wrap:anywhere;font:600 11px/1.15 system-ui,sans-serif}
       .fw-war-controls button{min-height:22px;padding:2px 3px;border:1px solid #687a83;border-radius:4px;background:#263841;color:#f1f5f7;cursor:pointer}
       .fw-war-controls button:disabled{opacity:.55;cursor:wait}
@@ -1456,8 +1454,8 @@
       [data-fw-war-grid]>*{grid-column:var(--fw-war-column);grid-row:1;box-sizing:border-box;width:auto!important;min-width:0!important;max-width:none!important}
       [data-fw-war-grid]>.clear{display:none!important}
       [data-fw-war-grid].white-grad>div{padding-inline:3px!important}
-      [data-fw-war-grid][data-fw-war-stacked]>div.attack{grid-row:2;grid-column:1 / -1;min-height:27px}
-      [data-fw-war-grid][data-fw-war-stacked].white-grad>div.attack{display:none!important}
+      [data-fw-war-compact][data-fw-war-grid]{min-height:29px!important}
+      [data-fw-war-compact][data-fw-war-grid]>*{min-height:0!important}
       [data-fw-war-row]>.ffscouter-cell{
         align-self:center;justify-self:center;box-sizing:border-box;max-width:100%!important;
         padding:2px 3px!important;margin:0!important;border:0!important;border-radius:4px;
@@ -1473,18 +1471,19 @@
       [data-fw-war-grid]>.attack>:not(.fw-war-controls){flex:0 0 auto}
       [data-fw-war-grid]{width:100%!important}
       [data-fw-war-grid].white-grad>.attack::after{content:' / Call / Rally';white-space:pre}
-      @media(max-width:580px){
-        [data-fw-war-grid]>.attack{gap:3px;padding-inline:3px!important}
-        [data-fw-war-grid].white-grad>.attack::after{content:none}
+      [data-fw-war-compact][data-fw-war-grid]>.attack{gap:2px;padding:1px 2px!important;min-width:0}
+      [data-fw-war-compact][data-fw-war-grid]>.attack>:not(.fw-war-controls){font-size:10px;white-space:nowrap}
+      [data-fw-war-compact][data-fw-war-grid].white-grad>.attack::after{content:none}
+      [data-fw-war-compact] .fw-war-controls{grid-template-columns:32px 36px;gap:2px}
+      [data-fw-war-compact] .fw-war-controls button,[data-fw-war-compact] .fw-war-controls b{
+        min-height:22px;min-width:0;padding:1px 2px;line-height:1;font-size:9px;white-space:nowrap
       }
-      .fw-war-controls{gap:2px;min-width:0}
-      @media(max-width:580px){
-        .fw-war-controls button,.fw-war-controls b{font-size:10px}
-        .fw-war-controls button{min-height:26px}
-        .fw-war-fighting{display:inline-block;font-size:0}
-        .fw-war-fighting::after{content:'⚔';font-size:11px}
-        [data-fw-war-grid]>.status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-      }`;
+      [data-fw-war-compact] .fw-war-attacking{display:flex;align-items:center;justify-content:center;gap:1px}
+      [data-fw-war-compact] .fw-war-fighting{display:inline;font-size:0}
+      [data-fw-war-compact] .fw-war-fighting::after{content:'⚔';font-size:9px}
+      [data-fw-war-compact][data-fw-war-grid]>.status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .fw-war-width-note{opacity:.8}
+    `;
     document.head.append(warStyle);
     if (typeof ResizeObserver==='function') warResize=new ResizeObserver(scheduleWarRender);
     new MutationObserver(scheduleWarRender).observe(document.body,{childList:true,subtree:true});
