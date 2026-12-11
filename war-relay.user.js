@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Feudal World War Relay
 // @namespace    scottnotscott.feudalworld
-// @version      0.9.75
+// @version      0.9.76
 // @match        https://www.torn.com/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
@@ -580,10 +580,10 @@
     if (!title || !flowRoot) return;
     if(connectionNote){connectionNote.textContent=status;connectionNote.hidden=signedIn&&status==='Connected';}
     if(loginForm)loginForm.hidden=signedIn||!!key;
-    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.75';
+    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.76';
     balanceLabel.hidden=!me||!ownBalance;
     balanceLabel.textContent=ownBalance?balanceText(ownBalance):'';
-    title.title=status+' · v0.9.75';
+    title.title=status+' · v0.9.76';
     const signature=JSON.stringify(order || null);
     if (signature!==lastOrder) {
       lastOrder=signature;
@@ -688,7 +688,7 @@
  const sub=selected.find(t=>!/^(equipment|supplies|general)$/i.test(t));return sub||selected[0]||candidates.find(t=>categories.test(t))||'';
  }
   function targetNameFromPage(id,root){if(!id)return '';for(const a of root.querySelectorAll('a[href*="XID="]')){try{if(new URL(a.href,location.href).searchParams.get('XID')!==id)continue;const t=a.textContent.trim();if(/^[\w-]{2,30}$/.test(t)&&t!==id)return t;}catch{}}const heading=[...root.querySelectorAll('[class*="defender"] [class*="name"],[class*="opponent"] [class*="name"]')].map(n=>n.textContent.trim()).find(t=>/^[\w-]{2,30}$/.test(t)&&t!==id);return heading||'';}
-  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.75',say:pendingSay};}
+  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.76',say:pendingSay};}
 
   let pendingSay;
   function reportPresence(){if(authenticated && socket?.readyState===1)socket.send(JSON.stringify({type:'presence',...pageInfo()}));}
@@ -994,6 +994,7 @@
   let warFastAt=0, warPollBusy=false, warGeneration=0;
   const warPhone=matchMedia('(max-width:580px)');
   let warColumnPrefsSaved=false;
+  let showWarAllies=false, showWarHonors=false, rallyDialog, rallySelection;
 
   function applyWarState(data) {
     if (!data || !Object.hasOwn(data,'rankedWar')) return;
@@ -1032,7 +1033,12 @@
     try { raw = localStorage.getItem(warColumnSlot); } catch {}
     const saved=raw || await readStored(warColumnSlot);
     if (saved) readWarColumns(saved);
-    else if (warPhone.matches) hiddenWarColumns=new Set(['level','score','activity']);
+    try {
+      const view=JSON.parse(localStorage.getItem('fw.relay.warView') || '{}');
+      showWarAllies=view.allies===true;
+      showWarHonors=view.honors===true;
+    } catch {}
+    if (!saved && warPhone.matches) hiddenWarColumns=new Set(['level','score','activity']);
   }
 
   function saveWarColumns() {
@@ -1068,7 +1074,18 @@
       const profile=row.querySelector('.member a[href*="profiles.php?"]');
       const id=profile && new URL(profile.href,location.href).searchParams.get('XID');
       const cell=row.querySelector(':scope > .attack');
-      if (id && cell) rows.set(row,{id,cell,ready:!!targets?.has(id)});
+      if (!id || !cell) continue;
+      const name=profile.getAttribute('aria-label')?.replace(/^View profile of\s+/i,'') ||
+        profile.querySelector('[class*="honorName"]')?.textContent?.trim() ||
+        profile.querySelector('.fw-war-name')?.textContent || profile.textContent.trim() || id;
+      const presenceLabel=row.querySelector('[class*="userStatusWrap"][aria-label]')?.getAttribute('aria-label') || '';
+      const presence=presenceLabel.match(/\b(online|idle|offline)\s*$/i)?.[1]?.toLowerCase() || '';
+      const plain=profile.querySelector('.fw-war-name') || element('span','fw-war-name',name);
+      if (!plain.isConnected) profile.append(plain);
+      if (plain.textContent!==name) plain.textContent=name;
+      if (plain.dataset.presence!==presence) plain.dataset.presence=presence;
+      profile.classList.add('fw-war-profile');
+      rows.set(row,{id,cell,name,ready:!!targets?.has(id)});
     }
     return rows;
   }
@@ -1090,6 +1107,21 @@
       };
       const item=element('label','');
       item.append(checkbox,document.createTextNode(label));
+      options.append(item);
+    }
+    for (const [label,checked,change] of [
+      ['Show our roster',showWarAllies,value=>{showWarAllies=value;}],
+      ['Show honor bars',showWarHonors,value=>{showWarHonors=value;}]
+    ]) {
+      const item=element('label',''), input=element('input','');
+      input.type='checkbox';
+      input.checked=checked;
+      input.onchange=()=>{
+        change(input.checked);
+        try { localStorage.setItem('fw.relay.warView',JSON.stringify({allies:showWarAllies,honors:showWarHonors})); } catch {}
+        scheduleWarRender();
+      };
+      item.append(input,document.createTextNode(label));
       options.append(item);
     }
     columns.append(options);
@@ -1115,27 +1147,44 @@
     }
 
     const hidden=new Set(), layout=new Set();
+    const container=document.getElementById('mainContainer');
+    container?.toggleAttribute('data-fw-war-wide',!!rows.size);
+    for (const scope of document.querySelectorAll('[data-fw-war-view]')) {
+      if (!list || scope!==list.closest('.faction-war')) {
+        scope.removeAttribute('data-fw-war-view');
+        scope.removeAttribute('data-fw-war-solo');
+        scope.removeAttribute('data-fw-war-plain');
+      }
+    }
     if (rows.size) {
       if (!warToolbar) warToolbar=createWarToolbar();
-      if (warToolbar.nextElementSibling!==list) list.before(warToolbar);
+      const scope=list.closest('.faction-war');
+      scope?.toggleAttribute('data-fw-war-view',true);
+      scope?.toggleAttribute('data-fw-war-solo',!showWarAllies);
+      scope?.toggleAttribute('data-fw-war-plain',!showWarHonors);
       const entries=new Map((war?.entries || []).map(entry=>[entry.target,entry]));
-      const header=list.querySelector('.white-grad,.descriptions,.table-header')
-        || (list.previousElementSibling?.matches('.white-grad,.descriptions,.table-header') ? list.previousElementSibling : null);
+      const header=list.closest('.enemy-faction')?.querySelector('.white-grad,.table-header')
+        || (list.previousElementSibling?.matches('.white-grad,.table-header') ? list.previousElementSibling : null);
+      const anchor=header?.parentElement===list ? list : header || list;
+      if (warToolbar.nextElementSibling!==anchor) anchor.before(warToolbar);
+      const selected=rallySelection && [...rows.values()].find(row=>row.id===rallySelection.id);
+      if (rallySelection && (!selected?.ready || war?.id!==rallySelection.warId)) closeWarRally();
+      if (rallySelection) renderRallyDialog(entries.get(rallySelection.id));
       const available=[...rows.values()].some(row=>row.ready);
       const availability=available?'':(authenticated||sessionToken?'Waiting for ranked-war roster':'Connect War Relay to call');
       if (warAvailability.textContent!==availability) warAvailability.textContent=availability;
-      for (const [row,{id,cell,ready}] of rows) {
+      for (const [row,{id,cell,name,ready}] of rows) {
         if (!row.hasAttribute('data-fw-war-row')) row.setAttribute('data-fw-war-row','');
-        renderWarControls(cell,ready ? war.id : null,id,ready ? entries.get(id) : null);
+        renderWarControls(cell,ready ? war.id : null,id,name,ready ? entries.get(id) : null);
       }
       if (header?.querySelector(':scope > .attack')) {
         const columns=[
           ['.member,.members','minmax(0,1fr)'],
-          [warColumnSelectors.level,'31px','level'],
-          ['.ffscouter-header,.ffscouter-cell','39px'],
-          [warColumnSelectors.score,'36px','score'],
-          [warColumnSelectors.status,'minmax(44px,auto)','status'],
-          ['.attack','104px'],
+          [warColumnSelectors.level,warPhone.matches?'32px':'58px','level'],
+          ['.ffscouter-header,.ffscouter-cell',warPhone.matches?'45px':'70px'],
+          [warColumnSelectors.score,warPhone.matches?'38px':'70px','score'],
+          [warColumnSelectors.status,warPhone.matches?'60px':'110px','status'],
+          ['.attack',warPhone.matches?'122px':'clamp(210px, 28%, 340px)'],
           [warColumnSelectors.activity,'31px','activity']
         ];
         const sample=rows.keys().next().value;
@@ -1169,6 +1218,7 @@
     } else {
       warToolbar?.remove();
       warToolbar=null;
+      closeWarRally();
     }
     for (const line of document.querySelectorAll('[data-fw-war-grid]')) {
       if (layout.has(line)) continue;
@@ -1182,7 +1232,7 @@
     for (const cell of hidden) if (!cell.hasAttribute('data-fw-war-hidden')) cell.setAttribute('data-fw-war-hidden','');
   }
 
-  function renderWarControls(cell,warId,id,entry) {
+  function renderWarControls(cell,warId,id,name,entry) {
     let controls=cell.querySelector(':scope > .fw-war-controls');
     const pending=warPending.has(warId+':'+id);
     const signature=JSON.stringify([warId,id,entry,pending]);
@@ -1204,24 +1254,72 @@
       };
       return control;
     };
-    const children=[];
-    if (entry?.rally) {
-      const label='Rallied by '+entry.rally;
-      const rally=entry.canClearRally ? button('Rallied','clearRally',label+' · clear rally') : element('b','','Rallied');
-      rally.classList.add('fw-war-rally');
-      if (!entry.canClearRally) rally.title=label;
-      children.push(rally);
-      if (entry.ownCall) children.push(button('Release','release'));
+    const ready=entry?.ready || [];
+    let call;
+    if (entry?.caller) {
+      const label=entry.caller+(entry.attacking?' · Attacking':'');
+      call=entry.ownCall ? button('','release',label+' · release your call') : element('b','','');
+      call.append(element('span','fw-war-call-name',entry.caller));
+      call.title=entry.ownCall ? label+' · release your call' : label;
+      call.classList.add(entry.ownCall?'fw-war-mine':'fw-war-claimed');
+      if (entry.attacking) {
+        call.classList.add('fw-war-attacking');
+        call.append(element('small','fw-war-fighting','Attacking'));
+      }
     } else {
-      if (entry?.caller) {
-        const label=entry.caller+(entry.attacking?' · Attacking':'');
-        const caller=entry.ownCall ? button(label,'release',label+' · release call') : element('b','',label);
-        caller.title=entry.ownCall ? label+' · release call' : label;
-        children.push(caller);
-      } else children.push(button('Call','call'));
-      children.push(button('Rally','rally'));
+      call=button('Call','call');
+      if (ready.length) call.disabled=true;
     }
-    controls.replaceChildren(...children);
+    const rally=button(ready.length?ready.length+' ready':'Rally','rally',
+      ready.length?'Rallying: '+ready.join(', '):'Rally for '+name);
+    if (ready.length) {
+      rally.classList.add('fw-war-rally');
+      if (entry.ownReady) rally.classList.add('fw-war-ready');
+      rally.setAttribute('aria-haspopup','dialog');
+      rally.onclick=event=>{
+        event.stopPropagation();
+        rallySelection={warId,id,name,controls};
+        renderRallyDialog(entry);
+      };
+    }
+    controls.replaceChildren(call,rally);
+  }
+
+  function closeWarRally() {
+    rallySelection=null;
+    rallyDialog?.remove();
+    rallyDialog=null;
+  }
+
+  function renderRallyDialog(entry) {
+    const selection=rallySelection;
+    if (!selection) return;
+    const pending=warPending.has(selection.warId+':'+selection.id);
+    const ready=entry?.ready || [];
+    const signature=JSON.stringify([selection.id,ready,entry?.ownReady,pending]);
+    if (rallyDialog?.dataset.state===signature) return;
+    const opening=!rallyDialog;
+    if (opening) {
+      rallyDialog=element('dialog','fw-war-dialog');
+      rallyDialog.setAttribute('aria-label','Rally for '+selection.name);
+      rallyDialog.addEventListener('close',closeWarRally,{once:true});
+      document.body.append(rallyDialog);
+    }
+    rallyDialog.dataset.state=signature;
+    const heading=element('strong','','Rally for '+selection.name);
+    const list=element('ul','');
+    for (const name of ready) list.append(element('li','',name));
+    const toggle=element('button','',entry?.ownReady?'Leave rally':'Mark ready');
+    toggle.type='button';
+    toggle.disabled=pending;
+    toggle.onclick=()=>void coordinateTarget(selection.warId,selection.id,entry?.ownReady?'clearRally':'rally',selection.controls);
+    const close=element('button','','Done');
+    close.type='button';
+    close.onclick=()=>rallyDialog.close();
+    const actions=element('div','fw-war-dialog-actions');
+    actions.append(toggle,close);
+    rallyDialog.replaceChildren(heading,element('p','',ready.length?ready.length+' ready':'Waiting for members'),list,actions);
+    if (opening) rallyDialog.showModal();
   }
 
   async function coordinateTarget(warId,id,action,controls) {
@@ -1230,7 +1328,7 @@
     warPending.add(slot);
     warGeneration++;
     scheduleWarRender();
-    let message='Updated';
+    let message='';
     try {
       const result=await relayAction({type:'rankedWar',warId,target:id,action},'/ranked-war');
       applyWarState(result);
@@ -1240,8 +1338,9 @@
       warGeneration++;
       warPending.delete(slot);
       void pollRankedWar();
-      if (warNote?.isConnected) warNote.textContent=message;
-      else if (controls.isConnected) {
+      if (warNote?.isConnected) {
+        if (warNote.textContent!==message) warNote.textContent=message;
+      } else if (message && controls.isConnected) {
         const feedback=element('small','',message);
         feedback.setAttribute('role','status');
         controls.after(feedback);
@@ -1255,7 +1354,35 @@
     if (location.pathname!=='/factions.php') return;
     const warStyle=element('style','');
     warStyle.textContent=`
-      .fw-war-controls{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:2px;max-width:100%;line-height:1.15}
+      .fw-war-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:4px;flex:1;min-width:0;line-height:1.15}
+      .fw-war-controls button,.fw-war-claimed{text-align:center}
+      .fw-war-controls .fw-war-mine{color:#d9ffea;background:#165b47;border-color:#75d7ac}
+      .fw-war-claimed{background:#34434d;color:#e0edf7;border:1px solid #73818d;border-radius:4px;padding:3px}
+      .fw-war-call-name{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      .fw-war-fighting{display:block;color:#ffd486;font-size:9px;white-space:nowrap}
+      .fw-war-rally{white-space:nowrap}
+      .fw-war-controls .fw-war-ready{outline:1px solid #ffe27c}
+      .fw-war-dialog{background:#242a2d;color:#f4f6f7;border:1px solid #63727a;border-radius:8px;width:min(340px,calc(100vw - 28px));box-sizing:border-box;padding:16px;font:14px/1.4 system-ui,sans-serif}
+      .fw-war-dialog::backdrop{background:#0008}
+      .fw-war-dialog p{margin:5px 0}
+      .fw-war-dialog ul{max-height:40vh;overflow:auto;margin:8px 0;padding-left:22px}
+      .fw-war-dialog-actions{display:flex;justify-content:flex-end;gap:8px}
+      .fw-war-dialog button{background:#304851;color:#fff;border:1px solid #78929d;border-radius:4px;padding:7px 10px}
+      .fw-war-name{display:none}
+      [data-fw-war-plain] .fw-war-profile>:not(.fw-war-name){display:none!important}
+      [data-fw-war-plain] .fw-war-profile>.fw-war-name{display:inline!important;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font:600 12px/1.3 system-ui,sans-serif;color:#b4bcc3}
+      [data-fw-war-plain] .fw-war-name[data-presence="online"]{color:#85d88d!important}
+      [data-fw-war-plain] .fw-war-name[data-presence="idle"]{color:#f4c16b!important}
+      [data-fw-war-plain] .fw-war-name[data-presence="offline"]{color:#b4bcc3!important}
+      [data-fw-war-plain] .member [class*="userInfoBox"]{display:flex!important;align-items:center;gap:3px;min-width:0}
+      [data-fw-war-plain] .member [class*="honorWrap"]{width:auto!important;flex:1;min-width:0}
+      [data-fw-war-solo]>.enemy-faction{display:block!important;float:none!important;width:100%!important;max-width:none!important}
+      [data-fw-war-solo]>.your-faction,[data-fw-war-solo]>.faction-names>.your{display:none!important}
+      [data-fw-war-solo]>.faction-names>.enemy{width:100%!important;max-width:none!important;float:none!important}
+      @media(min-width:850px){
+        #mainContainer[data-fw-war-wide]{width:calc(100% - 32px)!important;max-width:none!important}
+        #mainContainer[data-fw-war-wide] .content-wrapper{width:auto!important;max-width:none!important;min-width:0;flex:1}
+      }
       .fw-war-controls button,.fw-war-controls b{box-sizing:border-box;max-width:100%;overflow-wrap:anywhere;font:600 11px/1.15 system-ui,sans-serif}
       .fw-war-controls button{min-height:22px;padding:2px 3px;border:1px solid #687a83;border-radius:4px;background:#263841;color:#f1f5f7;cursor:pointer}
       .fw-war-controls button:disabled{opacity:.55;cursor:wait}
@@ -1263,7 +1390,7 @@
       [data-fw-war-row]{height:auto!important;min-height:34px}
       [data-fw-war-row]>.attack{height:auto!important;min-width:0}
       [data-fw-war-hidden]{display:none!important}
-      .fw-war-toolbar{display:flex;align-items:flex-start;flex-wrap:wrap;gap:4px 12px;padding:4px 8px;font:12px/1.35 system-ui,sans-serif}
+      .fw-war-toolbar{display:flex;align-items:flex-start;flex-wrap:wrap;gap:4px 12px;padding:6px 8px;font:12px/1.35 system-ui,sans-serif}
       .fw-war-toolbar summary{cursor:pointer;font-weight:600}
       .fw-war-availability{color:inherit;opacity:.8}
       .fw-war-options{display:flex;flex-wrap:wrap;gap:6px 12px}
@@ -1271,12 +1398,23 @@
       [data-fw-war-grid]{display:grid!important;grid-template-columns:var(--fw-war-grid);grid-auto-flow:column;align-items:stretch;min-height:34px!important}
       [data-fw-war-grid]>*{grid-column:var(--fw-war-column);grid-row:1;box-sizing:border-box;width:auto!important;min-width:0!important;max-width:none!important}
       [data-fw-war-grid]>.clear{display:none!important}
+      [data-fw-war-grid]>:is(.level,.ffscouter-cell,.points,.score,.status){text-align:center;overflow:hidden;text-overflow:ellipsis}
       [data-fw-war-grid]>.member{overflow:hidden}
-      [data-fw-war-grid]>.attack{display:flex!important;align-items:center;justify-content:center;gap:3px;padding-inline:2px!important}
+      [data-fw-war-grid]>.attack{display:flex!important;align-items:center;justify-content:flex-start;gap:5px;padding:3px 5px!important}
+      [data-fw-war-grid]>.attack>:not(.fw-war-controls){flex:0 0 auto}
+      [data-fw-war-grid]{width:100%!important}
+      [data-fw-war-grid].white-grad>.attack::after{content:' / Call / Rally';white-space:pre}
+      @media(max-width:580px){
+        [data-fw-war-grid]>.attack{gap:3px;padding-inline:3px!important}
+        [data-fw-war-grid].white-grad>.attack::after{content:none}
+      }
       .fw-war-controls{gap:2px;min-width:0}
       @media(max-width:580px){
         .fw-war-controls button,.fw-war-controls b{font-size:10px}
-        .fw-war-controls button{min-height:24px}
+        .fw-war-controls button{min-height:26px}
+        .fw-war-fighting{display:inline-block;font-size:0}
+        .fw-war-fighting::after{content:'⚔';font-size:11px}
+        [data-fw-war-grid]>.status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
       }`;
     document.head.append(warStyle);
     new MutationObserver(scheduleWarRender).observe(document.body,{childList:true,subtree:true});
