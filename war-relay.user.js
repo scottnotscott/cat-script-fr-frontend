@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Feudal World War Relay
 // @namespace    scottnotscott.feudalworld
-// @version      0.9.80
+// @version      0.9.81
 // @match        https://www.torn.com/*
 // @run-at       document-start
 // @grant        GM_xmlhttpRequest
@@ -580,10 +580,10 @@
     if (!title || !flowRoot) return;
     if(connectionNote){connectionNote.textContent=status;connectionNote.hidden=signedIn&&status==='Connected';}
     if(loginForm)loginForm.hidden=signedIn||!!key;
-    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.80';
+    titleLabel.textContent = 'War room · '+(me ? me.name+' · '+me.role+' · '+status : status)+' · v0.9.81';
     balanceLabel.hidden=!me||!ownBalance;
     balanceLabel.textContent=ownBalance?balanceText(ownBalance):'';
-    title.title=status+' · v0.9.80';
+    title.title=status+' · v0.9.81';
     const signature=JSON.stringify(order || null);
     if (signature!==lastOrder) {
       lastOrder=signature;
@@ -688,7 +688,7 @@
  const sub=selected.find(t=>!/^(equipment|supplies|general)$/i.test(t));return sub||selected[0]||candidates.find(t=>categories.test(t))||'';
  }
   function targetNameFromPage(id,root){if(!id)return '';for(const a of root.querySelectorAll('a[href*="XID="]')){try{if(new URL(a.href,location.href).searchParams.get('XID')!==id)continue;const t=a.textContent.trim();if(/^[\w-]{2,30}$/.test(t)&&t!==id)return t;}catch{}}const heading=[...root.querySelectorAll('[class*="defender"] [class*="name"],[class*="opponent"] [class*="name"]')].map(n=>n.textContent.trim()).find(t=>/^[\w-]{2,30}$/.test(t)&&t!==id);return heading||'';}
-  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.80',say:pendingSay};}
+  function pageInfo(){const q=new URLSearchParams(location.search),kind=currentPage(),targetId=kind==='Attack'?q.get('user2ID'):kind==='Profile'?q.get('XID'):null;const root=safeContent()||document;const docTitle=meaningfulTitle(document.title.replace(/\s*[-|–]\s*Torn.*$/i,''));const forum=location.pathname==='/forums.php'&&/(?:^|[&#])t=\d+/.test(location.hash);const threadId=forum?location.hash.match(/(?:^|[&#])t=(\d+)/)?.[1]:null;const heading=[...root.querySelectorAll('.content-title h4,.content-title h1,h1')].map(visibleTitle).find(Boolean);const base=heading||docTitle||kind,sub=subsectionTitle(root,base);const title=(forum?'Forum · '+(forumTitle(root)||docTitle||('Thread #'+threadId)):sub?base+' · '+sub:base).slice(0,70);const targetName=sharedMembers.find(m=>String(m.id)===targetId)?.name||feed.find(a=>a.pair?.split('-')[1]===targetId)?.defender||targetNameFromPage(targetId,root)||targetId;return {page:targetId&&(kind==='Attack'||kind==='Profile')?kind+' · '+targetName:title,focused:pdaAvailable()? !document.hidden:document.hasFocus(),visible:!document.hidden,targetId,platform:pdaAvailable()?'PDA':'PC',version:'0.9.81',say:pendingSay};}
 
   let pendingSay;
   function reportPresence(){if(authenticated && socket?.readyState===1)socket.send(JSON.stringify({type:'presence',...pageInfo()}));}
@@ -1257,19 +1257,53 @@
     tickWarHospital();
   }
 
-  function syncWarSummary(scope,war) {
-    const opponent=scope?.querySelector(':scope > .faction-names > .enemy');
-    let chain=opponent?.querySelector(':scope > .fw-war-enemy-chain');
-    if (!opponent || !Number.isSafeInteger(war?.enemyChain)) {
-      chain?.remove();
-      return;
+  function tickWarChains(scope=document) {
+    const now=Date.now();
+    for (const line of scope.querySelectorAll('.fw-war-chain')) {
+      const count=Number(line.dataset.count), end=Number(line.dataset.end);
+      const endKnown=Number.isFinite(end) && end>0;
+      const remaining=Math.max(0,Math.ceil((end-now)/1000));
+      const label=line.dataset.label+' '+count.toLocaleString('en-GB')+
+        (count>0 ? ' · '+(endKnown ? remaining+'s' : 'timer unavailable') : '');
+      if (line.textContent!==label) line.textContent=label;
+      line.classList.toggle('fw-war-chain-urgent',count>0 && endKnown && remaining<=30);
     }
-    const label='Enemy chain '+war.enemyChain.toLocaleString('en-GB');
-    if (!chain) {
-      chain=element('span','fw-war-enemy-chain',label);
-      chain.title='Enemy chain at the latest relay update';
-      opponent.append(chain);
-    } else if (chain.textContent!==label) chain.textContent=label;
+  }
+
+  function syncWarSummary(scope,war) {
+    if (!scope) return;
+    for (const [side,label,count,end] of [
+      ['enemy','Enemy chain',war?.enemyChain,war?.enemyChainEndsAt],
+      ['your','Our chain',ops.chain?.count,ops.chain?.endsAt]
+    ]) {
+      const heading=scope.querySelector(':scope > .faction-names > .'+side);
+      if (!heading) continue;
+      let line=heading.querySelector(':scope > .fw-war-chain');
+      if (!Number.isSafeInteger(count)) { line?.remove(); continue; }
+      if (!line) {
+        line=element('span','fw-war-chain');
+        line.dataset.label=label;
+        heading.append(line);
+      }
+      line.dataset.count=count;
+      line.dataset.end=end || '';
+    }
+    tickWarChains(scope);
+    for (const native of scope.querySelectorAll(':is(.enemy-faction,.your-faction) > [class*="war-count"]')) {
+      const counts=Array.from(native.textContent.matchAll(/\b(Online|Idle|Offline)\s*:\s*(\d+)/gi));
+      let display=native.nextElementSibling;
+      if (!display?.classList.contains('fw-war-presence')) display=null;
+      native.classList.toggle('fw-war-native-presence',counts.length===3);
+      if (counts.length!==3) { display?.remove(); continue; }
+      if (!display) {
+        display=element('div','fw-war-presence');
+        native.after(display);
+      }
+      if (display.dataset.counts===native.textContent) continue;
+      display.dataset.counts=native.textContent;
+      display.replaceChildren(...counts.map(([,state,total])=>
+        element('span','fw-war-presence-'+state.toLowerCase(),state+' '+total)));
+    }
   }
 
   function bindWarStatusHeader(header) {
@@ -1320,7 +1354,8 @@
         scope.removeAttribute('data-fw-war-view');
         scope.removeAttribute('data-fw-war-solo');
         scope.removeAttribute('data-fw-war-plain');
-        scope.querySelector('.fw-war-enemy-chain')?.remove();
+        for (const node of scope.querySelectorAll('.fw-war-chain,.fw-war-presence')) node.remove();
+        for (const node of scope.querySelectorAll('.fw-war-native-presence')) node.classList.remove('fw-war-native-presence');
       }
     }
     if (rows.size) {
@@ -1436,7 +1471,6 @@
     const button=(label,action,title=label)=>{
       const control=element('button','',label);
       control.type='button';
-      control.title=title;
       control.setAttribute('aria-label',title);
       control.disabled=pending || !warId;
       control.onclick=event=>{
@@ -1451,7 +1485,7 @@
       const label=entry.caller+(entry.attacking?' · Attacking':'');
       call=entry.ownCall ? button('','release',label+' · release your call') : element('b','','');
       call.append(element('span','fw-war-call-name',entry.caller));
-      call.title=entry.ownCall ? label+' · release your call' : label;
+      call.setAttribute('aria-label',entry.ownCall ? label+' · release your call' : label);
       call.classList.add(entry.ownCall?'fw-war-mine':'fw-war-claimed');
       if (entry.attacking) {
         call.classList.add('fw-war-attacking');
@@ -1595,7 +1629,13 @@
         font-variant-numeric:tabular-nums;
       }
       [data-fw-war-solo]>.faction-names>.clear{display:none!important}
-      .fw-war-enemy-chain{grid-column:1 / -1;color:inherit;opacity:.85;font:600 10px/1.15 system-ui,sans-serif}
+      .fw-war-chain{display:block;grid-column:1 / -1;color:inherit;font:700 13px/1.25 system-ui,sans-serif;text-align:left;font-variant-numeric:tabular-nums}
+      .fw-war-chain.fw-war-chain-urgent{color:#ffd08b}
+      .fw-war-native-presence{display:none!important}
+      .fw-war-presence{display:flex;flex-wrap:wrap;justify-content:center;gap:3px 10px;padding:4px;font:650 11px/1.3 system-ui,sans-serif}
+      .fw-war-presence-online{color:#85d88d}
+      .fw-war-presence-idle{color:#f4c16b}
+      .fw-war-presence-offline{color:#cad1d7}
       @media(max-width:580px){
         [data-fw-war-solo]>.faction-names>.name>:first-child,[data-fw-war-solo]>.faction-names>.name>.score{font-size:12px!important}
       }
@@ -1671,7 +1711,7 @@
       scheduleWarRender();
     });
     setInterval(pollRankedWar,900);
-    setInterval(tickWarHospital,1000);
+    setInterval(()=>{if (!document.hidden) tickWarChains(); tickWarHospital();},1000);
     window.addEventListener('storage',event=>{
       if (event.key===warColumnSlot) { readWarColumns(event.newValue || '[]'); warToolbar?.remove(); warToolbar=null; scheduleWarRender(); }
     });
